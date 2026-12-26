@@ -1,0 +1,10 @@
+{
+  "name": "Cinereneur 2026 Talkshow - Event Management",
+  "description": "Production-ready Event Management, Registration, Verification and QR Check-in System for Cinereneur 2026 Talkshow.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

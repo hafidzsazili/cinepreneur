@@ -1,0 +1,84 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidParticipantCreate(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+             data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 25 &&
+             data.institution is string && data.institution.size() >= 2 && data.institution.size() <= 150 &&
+             data.status == 'PENDING' &&
+             data.check_in == false &&
+             data.food_taken == false &&
+             data.ticket_code is string && data.ticket_code.size() >= 6 && data.ticket_code.size() <= 64 &&
+             (!('payment_proof_url' in data) || (data.payment_proof_url is string && data.payment_proof_url.size() <= 2097152)) &&
+             (!('order_id' in data) || (data.order_id is string && data.order_id.size() <= 40)) &&
+             (!('payment_method' in data) || data.payment_method in ['QRIS_DINAMIS', 'BANK_TRANSFER']) &&
+             (!('ticket_price' in data) || (data.ticket_price is number && data.ticket_price >= 0 && data.ticket_price <= 10000000));
+    }
+
+    function isValidOrderCreate(data) {
+      return data.order_id is string && data.order_id.size() >= 6 && data.order_id.size() <= 40 &&
+             data.buyer_email is string && data.buyer_email.size() >= 5 && data.buyer_email.size() <= 120 &&
+             data.buyer_name is string && data.buyer_name.size() >= 2 && data.buyer_name.size() <= 100 &&
+             data.quantity is number && data.quantity >= 1 && data.quantity <= 10 &&
+             data.unit_price is number && data.unit_price >= 1 && data.unit_price <= 10000000 &&
+             data.base_amount is number && data.base_amount >= 1 && data.base_amount <= 100000000 &&
+             data.total_amount is number && data.total_amount >= data.base_amount && data.total_amount <= 100000000 &&
+             (!('unique_code' in data) || (data.unique_code is number && data.unique_code >= 0 && data.unique_code <= 999)) &&
+             data.payment_method in ['QRIS_DINAMIS', 'BANK_TRANSFER'] &&
+             data.status == 'PENDING' &&
+             (!('qris_string' in data) || (data.qris_string is string && data.qris_string.size() <= 1024)) &&
+             (!('merchant_name' in data) || (data.merchant_name is string && data.merchant_name.size() <= 80)) &&
+             (!('merchant_nmid' in data) || (data.merchant_nmid is string && data.merchant_nmid.size() <= 40)) &&
+             (!('ticket_codes' in data) || (data.ticket_codes is list && data.ticket_codes.size() >= 1 && data.ticket_codes.size() <= 10));
+    }
+
+    // Collection: peserta (Cinepreneur 2026 Event Attendees)
+    match /peserta/{participantId} {
+      allow get: if isValidId(participantId);
+      allow list: if true;
+      allow create: if isValidId(participantId) && isValidParticipantCreate(request.resource.data);
+      allow update: if isValidId(participantId) &&
+                       request.resource.data.status in ['PENDING', 'SUKSES', 'DITOLAK'] &&
+                       request.resource.data.check_in is bool &&
+                       request.resource.data.food_taken is bool &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status', 'check_in', 'check_in_time', 'food_taken', 'food_taken_time',
+                         'updatedAt', 'payment_proof_url', 'paid_at', 'payment_ref'
+                       ]);
+      allow delete: if isValidId(participantId);
+    }
+
+    // Collection: orders (Single & Group Dynamic QRIS Payment Orders)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if true;
+      allow create: if isValidId(orderId) && isValidOrderCreate(request.resource.data);
+      allow update: if isValidId(orderId) &&
+                       request.resource.data.status in ['PENDING', 'PAID', 'EXPIRED', 'CANCELLED'] &&
+                       request.resource.data.order_id == resource.data.order_id &&
+                       request.resource.data.total_amount == resource.data.total_amount &&
+                       request.resource.data.quantity == resource.data.quantity &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status', 'paid_at', 'paid_source', 'payment_ref', 'updatedAt'
+                       ]);
+      allow delete: if isValidId(orderId);
+    }
+
+    // Connection test document (read-only health check)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Default deny for all other collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

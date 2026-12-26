@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="id" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cinepreneur 2026: Talkshow & Film Showcase</title>
+  <meta name="description" content="Official registration and E-Pass verification portal for Cinepreneur 2026: Talkshow & Film Showcase. Aula Global Institute.">
+
+  <!-- Google Fonts: Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- SweetAlert2 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #e6eef8;
+      color: #1e293b;
+    }
+    .neu-flat {
+      background-color: #e6eef8;
+      box-shadow: 8px 8px 16px #c3d1e5, -8px -8px 16px #ffffff;
+    }
+    .neu-flat-sm {
+      background-color: #e6eef8;
+      box-shadow: 5px 5px 10px #c3d1e5, -5px -5px 10px #ffffff;
+    }
+    .neu-pressed {
+      background-color: #e6eef8;
+      box-shadow: inset 4px 4px 8px #c3d1e5, inset -4px -4px 8px #ffffff;
+    }
+    .neu-pressed-sm {
+      background-color: #e6eef8;
+      box-shadow: inset 2px 2px 5px #c3d1e5, inset -2px -2px 5px #ffffff;
+    }
+    .neu-btn {
+      background-color: #e6eef8;
+      box-shadow: 6px 6px 12px #c3d1e5, -6px -6px 12px #ffffff;
+      transition: all 0.2s ease-in-out;
+    }
+    .neu-btn:hover {
+      box-shadow: 8px 8px 16px #b8c9df, -8px -8px 16px #ffffff;
+    }
+    .neu-btn:active {
+      box-shadow: inset 3px 3px 6px #c3d1e5, inset -3px -3px 6px #ffffff;
+    }
+    .neu-btn-primary {
+      background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+      box-shadow: 6px 6px 14px #b8c9df, -6px -6px 14px #ffffff;
+      color: #ffffff;
+      transition: all 0.2s ease-in-out;
+    }
+    .neu-btn-primary:hover {
+      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    }
+    .neu-btn-primary:active {
+      box-shadow: inset 3px 3px 6px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+
+<body class="min-h-screen bg-[#e6eef8] text-slate-800 antialiased selection:bg-sky-500 selection:text-white flex flex-col">
+
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-50 bg-[#e6eef8] border-b border-white/60 shadow-[0_4px_16px_#c3d1e5]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      
+      <!-- Logo -->
+      <a href="index.html" class="flex items-center gap-3 group">
+        <div class="w-12 h-12 rounded-2xl bg-[#e6eef8] shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] flex items-center justify-center text-sky-600 transition group-hover:shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff]">
+          <svg class="w-6 h-6 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" />
+          </svg>
+        </div>
+        <div>
+          <span class="text-xl font-extrabold tracking-tight text-slate-800">
+            Cinepreneur <span class="text-sky-600">2026</span>
+          </span>
+          <span class="block text-[10px] tracking-widest font-mono text-slate-500 font-bold uppercase">
+            Talkshow & Film Showcase
+          </span>
+        </div>
+      </a>
+
+      <!-- Quick Nav Links -->
+      <nav class="flex items-center gap-2 sm:gap-3">
+        <a href="#register-section" class="px-4 py-2 rounded-2xl text-xs sm:text-sm font-semibold neu-btn text-slate-700">
+          Pendaftaran
+        </a>
+        <a href="#status-section" class="px-4 py-2 rounded-2xl text-xs sm:text-sm font-semibold neu-btn text-slate-700">
+          Cek Tiket
+        </a>
+        <a href="admin/login.html" class="px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold neu-btn text-sky-600 flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          Admin
+        </a>
+      </nav>
+
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-12">
+    
+    <!-- Hero Banner Card (Soft UI Extruded) -->
+    <div class="neu-flat rounded-3xl p-6 sm:p-10 relative overflow-hidden">
+      <div class="max-w-3xl space-y-4">
+        
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full neu-pressed-sm text-sky-600 text-xs font-bold uppercase tracking-wider">
+          <svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+          Official Event Portal
+        </div>
+
+        <h1 class="text-3xl sm:text-5xl font-extrabold text-slate-800 tracking-tight leading-tight">
+          Cinepreneur <span class="text-sky-600">2026</span>
+        </h1>
+
+        <p className="text-lg sm:text-xl font-bold text-slate-700">
+          Talkshow & Film Showcase
+        </p>
+
+        <p class="text-slate-600 text-sm sm:text-base leading-relaxed">
+          Tagline: <strong class="text-slate-800">"Visual Creativity for Sustainable Business Development"</strong><br>
+          Tema: <strong class="text-slate-800">"Building Creative Opportunities Through Cinematic and Digital Innovation"</strong>
+        </p>
+
+        <p class="text-slate-600 text-sm leading-relaxed">
+          Dapatkan akses penuh ke rangkaian acara Cinepreneur 2026 yang menggabungkan sesi talkshow inspiratif bersama praktisi industri digital serta penayangan karya film eksklusif pada sesi Film Showcase.
+        </p>
+
+        <!-- Highlights Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
+          
+          <div class="neu-pressed rounded-2xl p-4 flex items-start gap-3">
+            <svg class="w-5 h-5 text-sky-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <div>
+              <span class="block text-[11px] font-bold text-slate-500 uppercase">Waktu Pelaksanaan</span>
+              <span class="text-xs font-bold text-slate-800">Kamis, 10 Des 2026</span>
+              <span class="text-[11px] text-slate-500 block">08.00 WIB - Selesai</span>
+            </div>
+          </div>
+
+          <div class="neu-pressed rounded-2xl p-4 flex items-start gap-3">
+            <svg class="w-5 h-5 text-sky-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <div>
+              <span class="block text-[11px] font-bold text-slate-500 uppercase">Lokasi Acara</span>
+              <span class="text-xs font-bold text-slate-800">Aula Global Institute</span>
+              <span class="text-[11px] text-slate-500 block">Kampus Terpadu</span>
+            </div>
+          </div>
+
+          <div class="neu-pressed rounded-2xl p-4 flex items-start gap-3">
+            <svg class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+            <div>
+              <span class="block text-[11px] font-bold text-slate-500 uppercase">Harga Tiket Promo</span>
+              <div class="flex items-baseline gap-1.5">
+                <span class="text-base font-extrabold text-sky-600">Rp 55.000</span>
+                <span class="text-[11px] text-slate-400 line-through">Rp 100.000</span>
+              </div>
+              <span class="text-[10px] text-emerald-600 font-semibold block">Diskon Spesial Terbatas</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Package Inclusions -->
+        <div class="pt-2">
+          <div class="neu-flat-sm rounded-2xl p-3.5 flex items-center gap-3">
+            <svg class="w-5 h-5 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <p class="text-xs sm:text-sm text-slate-700 font-medium">
+              <strong>Akses Penuh:</strong> Talkshow + E-Pass Film Showcase & Sesi Behind The Frame
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Registration Section & Status Checker Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      
+      <!-- Registration Form (Col 7) -->
+      <section id="register-section" class="lg:col-span-7 neu-flat rounded-3xl p-6 sm:p-8 space-y-6">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight flex items-center gap-2">
+            <svg class="w-6 h-6 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            Formulir Pendaftaran Peserta
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-600 mt-1">
+            Lengkapi data pendaftaran Anda. Bukti transfer akan diverifikasi oleh panitia untuk penerbitan E-Tiket resmi.
+          </p>
+        </div>
+
+        <form id="registrationForm" class="space-y-5">
+          
+          <!-- Full Name -->
+          <div class="space-y-1.5">
+            <label for="nameInput" class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Nama Lengkap <span class="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              id="nameInput"
+              required
+              placeholder="Contoh: Muhammad Hafidz Sazili"
+              class="w-full px-4 py-3 rounded-2xl neu-pressed border-none text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 text-sm transition"
+            >
+          </div>
+
+          <!-- Email & Phone -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-1.5">
+              <label for="emailInput" class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Alamat Email Aktif <span class="text-rose-500">*</span>
+              </label>
+              <input
+                type="email"
+                id="emailInput"
+                required
+                placeholder="nama@gmail.com"
+                class="w-full px-4 py-3 rounded-2xl neu-pressed border-none text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 text-sm transition"
+              >
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="phoneInput" class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                No. WhatsApp Aktif <span class="text-rose-500">*</span>
+              </label>
+              <input
+                type="tel"
+                id="phoneInput"
+                required
+                placeholder="081234567890"
+                class="w-full px-4 py-3 rounded-2xl neu-pressed border-none text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 text-sm transition"
+              >
+            </div>
+          </div>
+
+          <!-- Institution -->
+          <div class="space-y-1.5">
+            <label for="institutionInput" class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Institusi / Universitas / Komunitas <span class="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              id="institutionInput"
+              required
+              placeholder="Contoh: Global Institute / Umum"
+              class="w-full px-4 py-3 rounded-2xl neu-pressed border-none text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 text-sm transition"
+            >
+          </div>
+
+          <!-- Official Payment Accounts -->
+          <div class="neu-pressed rounded-2xl p-4 sm:p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
+                <svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Metode Pembayaran (Transfer)
+              </div>
+              <span class="text-xs font-extrabold text-sky-600">Rp 55.000</span>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Silakan transfer biaya pendaftaran sesuai nominal ke salah satu rekening resmi panitia berikut:
+            </p>
+
+            <!-- SeaBank -->
+            <div class="flex items-center justify-between p-3 rounded-xl neu-flat-sm">
+              <div>
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">SeaBank</span>
+                <span class="text-sm font-mono font-bold text-slate-800">901346257647</span>
+                <span class="text-[11px] text-slate-600 block">a.n Zahra Intan</span>
+              </div>
+              <button
+                type="button"
+                onclick="navigator.clipboard.writeText('901346257647'); Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'No. Rekening SeaBank Disalin!', timer: 2000, showConfirmButton: false });"
+                class="px-3 py-1.5 rounded-xl neu-btn text-xs font-bold text-sky-600 flex items-center gap-1"
+              >
+                Salin
+              </button>
+            </div>
+
+            <!-- blu by BCA -->
+            <div class="flex items-center justify-between p-3 rounded-xl neu-flat-sm">
+              <div>
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">blu by BCA</span>
+                <span class="text-sm font-mono font-bold text-slate-800">007130193252</span>
+                <span class="text-[11px] text-slate-600 block">a.n Zahra Intan</span>
+              </div>
+              <button
+                type="button"
+                onclick="navigator.clipboard.writeText('007130193252'); Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'No. Rekening blu Disalin!', timer: 2000, showConfirmButton: false });"
+                class="px-3 py-1.5 rounded-xl neu-btn text-xs font-bold text-sky-600 flex items-center gap-1"
+              >
+                Salin
+              </button>
+            </div>
+
+            <p class="text-[11px] text-slate-500 italic">
+              Pastikan Anda menyimpan bukti transfer (tangkapan layar/foto) untuk diunggah pada formulir pendaftaran sebagai syarat verifikasi E-Tiket.
+            </p>
+          </div>
+
+          <!-- Upload Receipt via Canvas Compression -->
+          <div class="space-y-2">
+            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Upload Bukti Pembayaran <span class="text-rose-500">*</span>
+            </label>
+
+            <!-- Dropzone -->
+            <div id="dropZone" class="neu-pressed rounded-2xl p-6 text-center cursor-pointer hover:bg-[#e0e9f5] transition">
+              <svg class="w-8 h-8 text-sky-600 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <span class="text-xs font-bold text-slate-700 block">
+                Pilih atau seret berkas bukti transfer ke sini
+              </span>
+              <span class="text-[11px] text-slate-500 block mt-1">
+                Format didukung: JPG, PNG, WEBP (Otomatis terkompresi Canvas)
+              </span>
+              <input type="file" id="paymentProofInput" accept="image/*" class="hidden">
+            </div>
+
+            <!-- Preview Container -->
+            <div id="previewContainer" class="hidden neu-flat-sm rounded-2xl p-4 flex items-center gap-4">
+              <img id="previewImage" src="" alt="Bukti Transfer" class="w-16 h-16 object-cover rounded-xl neu-pressed-sm">
+              <div class="flex-1 min-w-0">
+                <span class="text-xs font-bold text-slate-800 block truncate">Bukti Pembayaran Terkompresi</span>
+                <div id="compressionBadge" class="mt-1"></div>
+              </div>
+              <button type="button" id="removeImageBtn" class="p-2 rounded-xl neu-btn text-rose-500">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Submit Button -->
+          <button
+            type="submit"
+            id="submitBtn"
+            class="w-full py-4 rounded-2xl neu-btn-primary font-bold text-sm flex items-center justify-center gap-2"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span>Kirim Pendaftaran & Dapatkan E-Pass</span>
+          </button>
+
+          <p class="text-[11px] text-slate-500 text-center">
+            Dengan mendaftar, data Anda dijamin keamanannya dan diproses sesuai kebijakan panitia Cinepreneur 2026.
+          </p>
+
+        </form>
+      </section>
+
+      <!-- Live Status Checker (Col 5) -->
+      <section id="status-section" class="lg:col-span-5 space-y-6">
+        
+        <div class="neu-flat rounded-3xl p-6 sm:p-8 space-y-4">
+          <div>
+            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <svg class="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              Cek Status E-Pass
+            </h3>
+            <p class="text-xs text-slate-600 mt-1">
+              Masukkan alamat email Anda untuk memeriksa status verifikasi dan mengunduh E-Tiket barcode.
+            </p>
+          </div>
+
+          <form id="checkStatusForm" class="space-y-3">
+            <input
+              type="email"
+              id="statusEmailInput"
+              required
+              placeholder="Masukkan email Anda..."
+              class="w-full px-4 py-3 rounded-2xl neu-pressed border-none text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 text-sm transition"
+            >
+            <button
+              type="submit"
+              class="w-full py-3 rounded-2xl neu-btn text-sky-600 font-bold text-xs flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              <span>Periksa Status Tiket</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Dynamic Result Container -->
+        <div id="statusResultContainer" class="hidden"></div>
+
+      </section>
+
+    </div>
+
+  </main>
+
+  <!-- Clean Neumorphic Footer -->
+  <footer class="mt-16 bg-[#e6eef8] border-t border-white/80 py-6 text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div>
+        &copy; 2026 <strong class="text-slate-700">Cinepreneur 2026</strong>. Visual Creativity for Sustainable Business Development.
+      </div>
+      <div class="text-[11px] text-slate-500 font-medium">
+        Kamis, 10 Desember 2026 • Aula Global Institute
+      </div>
+    </div>
+  </footer>
+
+  <!-- User JS Module -->
+  <script type="module" src="js/user.js"></script>
+
+  <!-- Dropzone Trigger Script -->
+  <script>
+    const dz = document.getElementById('dropZone');
+    const fi = document.getElementById('paymentProofInput');
+    if (dz && fi) {
+      dz.addEventListener('click', () => fi.click());
+    }
+  </script>
+
+</body>
+</html>

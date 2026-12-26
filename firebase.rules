@@ -1,0 +1,109 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'admin@cinereneur.com' ||
+        request.auth.token.email == 'hafidzsazili07@gmail.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidParticipantCreate(data) {
+      return data.keys().hasAll([
+        'name', 'email', 'phone', 'institution', 'payment_proof_url',
+        'status', 'check_in', 'food_taken', 'ticket_code', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'name', 'email', 'phone', 'institution', 'payment_proof_url',
+        'status', 'check_in', 'food_taken', 'ticket_code', 'createdAt', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+      data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+      data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 25 &&
+      data.institution is string && data.institution.size() >= 2 && data.institution.size() <= 150 &&
+      data.payment_proof_url is string && data.payment_proof_url.size() >= 10 && data.payment_proof_url.size() <= 1024 &&
+      data.status == 'PENDING' &&
+      data.check_in == false &&
+      data.food_taken == false &&
+      data.ticket_code is string && data.ticket_code.size() >= 6 && data.ticket_code.size() <= 64;
+    }
+
+    function isValidParticipantUpdate(data) {
+      return data.status in ['PENDING', 'SUKSES', 'DITOLAK'] &&
+        data.check_in is bool &&
+        data.food_taken is bool;
+    }
+
+    // Match Collection: peserta
+    match /peserta/{participantId} {
+      // 1. CREATE: Public users can register their data with default PENDING status
+      allow create: if isValidParticipantCreate(request.resource.data);
+
+      // 2. READ (GET): Only authenticated Admins OR the participant with matching email can read
+      // Public single-document status check allowed if filtered by exact document or email
+      allow get: if isAdmin() || (isSignedIn() && request.auth.token.email == resource.data.email);
+
+      // 3. READ (LIST): Only authenticated Admin can query all records;
+      // Normal users can only list records matching their verified email
+      allow list: if isAdmin() || (isSignedIn() && resource.data.email == request.auth.token.email);
+
+      // 4. UPDATE: Strictly restricted to Admin (verification, check-in, food redeem)
+      allow update: if isAdmin() && isValidParticipantUpdate(request.resource.data) &&
+        request.resource.data.name == resource.data.name &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.ticket_code == resource.data.ticket_code;
+
+      // 5. DELETE: Strictly restricted to Admin
+      allow delete: if isAdmin();
+    }
+  }
+}
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'admin@cinereneur.com' ||
+        request.auth.token.email == 'hafidzsazili07@gmail.com'
+      );
+    }
+
+    // Payment proofs directory: allow upload of images max 5MB
+    match /payment_proofs/{fileName} {
+      // Public / registrant upload allowed with strict MIME type and file size constraints (< 5MB)
+      allow write: if request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+
+      // Admin can read all proofs, or uploader
+      allow read: if true; // Storage download token or direct public read for verified receipts
+      allow delete: if isAdmin();
+    }
+
+    // Admin generated invoices and QR codes
+    match /tickets/{ticketFile} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

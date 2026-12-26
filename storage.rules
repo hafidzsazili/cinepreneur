@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'admin@cinereneur.com' ||
+        request.auth.token.email == 'hafidzsazili07@gmail.com'
+      );
+    }
+
+    // Payment proofs directory: allow upload of images max 5MB
+    match /payment_proofs/{fileName} {
+      allow write: if request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+      allow read: if true;
+      allow delete: if isAdmin();
+    }
+
+    // Admin / system generated tickets
+    match /tickets/{ticketFile} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

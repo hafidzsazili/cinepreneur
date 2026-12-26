@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "peserta": {
+      "title": "Participant Registration",
+      "description": "Event participant registration for Cinepreneur 2026 Talkshow & Film Showcase (supports single and group orders)",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Full legal name of the participant",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address for ticket delivery and status tracking",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+        },
+        "phone": {
+          "type": "string",
+          "description": "WhatsApp contact number",
+          "minLength": 8,
+          "maxLength": 25
+        },
+        "institution": {
+          "type": "string",
+          "description": "School, University, or Company affiliation",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "payment_proof_url": {
+          "type": "string",
+          "description": "Data URI of compressed payment receipt (optional for dynamic QRIS orders)",
+          "maxLength": 2097152
+        },
+        "payment_method": {
+          "type": "string",
+          "description": "Payment channel used for registration",
+          "enum": ["QRIS_DINAMIS", "BANK_TRANSFER"]
+        },
+        "order_id": {
+          "type": "string",
+          "description": "Reference code linking group tickets to a parent payment order",
+          "maxLength": 40
+        },
+        "ticket_price": {
+          "type": "number",
+          "description": "Unit ticket price at purchase time in IDR"
+        },
+        "status": {
+          "type": "string",
+          "description": "Verification status of the participant registration",
+          "enum": ["PENDING", "SUKSES", "DITOLAK"]
+        },
+        "check_in": {
+          "type": "boolean",
+          "description": "Gate attendance check-in status"
+        },
+        "food_taken": {
+          "type": "boolean",
+          "description": "Meal/refreshment claim status"
+        },
+        "ticket_code": {
+          "type": "string",
+          "description": "Unique ticket barcode identifier",
+          "minLength": 6,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Registration creation timestamp"
+        },
+        "ticket_sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when automated confirmation email with PDF E-Ticket was dispatched by Cloud Functions"
+        },
+        "email_dispatch_status": {
+          "type": "string",
+          "description": "Delivery status of automated confirmation email",
+          "enum": ["PENDING", "GENERATED", "DELIVERED", "FAILED"]
+        },
+        "email_dispatch_id": {
+          "type": "string",
+          "description": "SMTP Message-ID from email dispatch"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last document update"
+        }
+      },
+      "required": ["name", "email", "phone", "institution", "status", "check_in", "food_taken", "ticket_code"]
+    },
+    "orders": {
+      "title": "Group QRIS Payment Order",
+      "description": "Tracks multi-participant orders paid through dynamic EMVCo QRIS with exact locked nominal and unique verification code",
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "description": "Unique order identifier (e.g. ORD-2026-XXXXXX)",
+          "minLength": 6,
+          "maxLength": 40
+        },
+        "buyer_email": {
+          "type": "string",
+          "description": "Primary buyer email address for group order tracking",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "buyer_name": {
+          "type": "string",
+          "description": "Primary buyer name (Participant #1)",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Number of participants/tickets in this order (1-10)"
+        },
+        "unit_price": {
+          "type": "number",
+          "description": "Price per ticket in IDR (minimum 1)"
+        },
+        "base_amount": {
+          "type": "number",
+          "description": "Subtotal before unique verification code (minimum 1)"
+        },
+        "unique_code": {
+          "type": "number",
+          "description": "Optional unique 0-999 IDR suffix (0 for exact real price)"
+        },
+        "total_amount": {
+          "type": "number",
+          "description": "Exact locked amount encoded into the dynamic QRIS Tag 54"
+        },
+        "payment_method": {
+          "type": "string",
+          "enum": ["QRIS_DINAMIS", "BANK_TRANSFER"]
+        },
+        "qris_string": {
+          "type": "string",
+          "description": "Generated EMVCo dynamic QRIS string with recalculated CRC16",
+          "maxLength": 1024
+        },
+        "merchant_name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "merchant_nmid": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ticket_codes": {
+          "type": "array",
+          "description": "Bounded list (max 10) of unique ticket codes generated for this order"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "PAID", "EXPIRED", "CANCELLED"]
+        },
+        "paid_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "paid_source": {
+          "type": "string",
+          "enum": ["WEBHOOK", "MUTATION_API", "ADMIN_MANUAL", "SANDBOX_TEST"]
+        },
+        "payment_ref": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["order_id", "buyer_email", "buyer_name", "quantity", "unit_price", "base_amount", "total_amount", "payment_method", "status"]
+    }
+  },
+  "firestore": {
+    "/peserta/{participantId}": {
+      "schema": {
+        "$ref": "peserta"
+      },
+      "description": "Collection storing all Cinepreneur 2026 participants and their individual QR E-Passes"
+    },
+    "/orders/{orderId}": {
+      "schema": {
+        "$ref": "orders"
+      },
+      "description": "Collection storing single and group dynamic QRIS payment orders"
+    }
+  }
+}
