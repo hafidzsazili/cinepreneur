@@ -36,7 +36,8 @@ import {
   Minus,
   Landmark,
   UserPlus,
-  Wallet
+  Wallet,
+  Mail
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { 
@@ -52,10 +53,10 @@ import {
   updateParticipantFoodLive,
   deleteParticipantLive
 } from './firebase';
-import { CountdownHero } from './components/CountdownHero';
 import { QrisPaymentGateway, type ActiveQrisCheckout } from './components/QrisPaymentGateway';
 import { PaymentApiPanel } from './components/PaymentApiPanel';
 import { MultiTicketPassCard } from './components/MultiTicketPassCard';
+import { CountdownHero } from './components/CountdownHero';
 import {
   EVENT_CONFIG,
   formatRupiah,
@@ -117,6 +118,7 @@ export default function App() {
   const [adminFilter, setAdminFilter] = useState<'ALL' | 'PENDING' | 'SUKSES' | 'DITOLAK'>('ALL');
   const [adminSearch, setAdminSearch] = useState('');
   const [selectedProof, setSelectedProof] = useState<Participant | null>(null);
+  const [resendingOrderId, setResendingOrderId] = useState<string | null>(null);
 
   // Scanner state
   const [scannerMode, setScannerMode] = useState<'ENTRY' | 'FOOD'>('ENTRY');
@@ -456,10 +458,10 @@ export default function App() {
 
         showNotice(
           'success',
-          `QRIS Dinamis berhasil dibuat! Nominal ${formatRupiah(totalAmount)} sudah terkunci otomatis untuk ${quantity} tiket.`
+          `QRIS Dinamis berhasil dibuat! Nominal ${formatRupiah(totalAmount)} sudah terkunci otomatis untuk ${quantity} peserta.`
         );
       } else {
-        // Bank Transfer Manual supporting 1..10 participants
+        // Bank Transfer Manual supporting 1..10 group participants
         const { participants: savedTickets } = await createOrderAndParticipantsLive({
           order: {
             order_id: orderId,
@@ -493,7 +495,7 @@ export default function App() {
 
         showNotice(
           'success',
-          `Pendaftaran ${quantity} peserta berhasil! Order ID: ${orderId}. Semua ${quantity} QR E-Pass menunggu verifikasi panitia.`
+          `Pesanan grup ${quantity} tiket berhasil! Order ID: ${orderId}. Semua ${quantity} kode QR menunggu verifikasi.`
         );
       }
     } catch (err: any) {
@@ -555,7 +557,7 @@ export default function App() {
       setIsAdminLoggedIn(true);
       setActiveTab('admin-dash');
       setAdminPassword('');
-      showNotice('success', 'Berhasil masuk ke Dashboard Panitia Cinepreneur 2026.');
+      showNotice('success', 'Berhasil masuk ke Dashboard Admin Cinepreneur 2026.');
     } catch {
       showNotice('error', 'Tidak dapat terhubung ke server otentikasi panitia.');
     }
@@ -565,6 +567,81 @@ export default function App() {
     setAdminBearerToken(null);
     setIsAdminLoggedIn(false);
     setActiveTab('admin-login');
+  };
+
+  const handleResendOrderEmails = async (order: OrderDoc) => {
+    if (!adminBearerToken) {
+      showNotice('error', 'Silakan login ulang sebagai Admin untuk mengirim email.');
+      return;
+    }
+    setResendingOrderId(order.order_id);
+    try {
+      const orderParticipants = participants
+        .filter((p) => p.order_id === order.order_id || order.ticket_codes.includes(p.ticket_code))
+        .map((p) => ({
+          name: p.name,
+          email: p.email,
+          phone: p.phone,
+          institution: p.institution,
+          ticket_code: p.ticket_code,
+        }));
+
+      const fallbackParticipants =
+        orderParticipants.length > 0
+          ? orderParticipants
+          : order.ticket_codes.map((code, idx) => ({
+              name: order.buyer_name || `Peserta ${idx + 1}`,
+              email: order.buyer_email,
+              phone: '-',
+              institution: '-',
+              ticket_code: code,
+            }));
+
+      const resp = await fetch('/api/payments/send-emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminBearerToken}`,
+        },
+        body: JSON.stringify({
+          orderId: order.order_id,
+          force: true,
+          orderSnapshot: {
+            buyerName: order.buyer_name,
+            buyerEmail: order.buyer_email,
+            quantity: order.quantity,
+            unitPrice: order.unit_price,
+            baseAmount: order.base_amount,
+            uniqueCode: order.unique_code,
+            totalAmount: order.total_amount,
+            paymentMethod: order.payment_method,
+            merchantName: order.merchant_name,
+            merchantNmid: order.merchant_nmid,
+            paidAt: order.paid_at,
+            paidSource: order.paid_source,
+            paymentRef: order.payment_ref,
+            participants: fallbackParticipants,
+          },
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        const msg =
+          (Array.isArray(data.errors) && data.errors[0]) ||
+          data.error ||
+          'Gagal mengirim email. Pastikan SMTP_USER & SMTP_PASS sudah diatur di Settings → Secrets.';
+        showNotice('error', msg);
+        return;
+      }
+      showNotice(
+        'success',
+        `2 email untuk ${order.order_id} terkirim! Invoice PDF: OK, E-Pass QR: ${data.epassSentCount}/${data.epassTotalCount}.`
+      );
+    } catch {
+      showNotice('error', 'Tidak dapat terhubung ke server pengiriman email.');
+    } finally {
+      setResendingOrderId(null);
+    }
   };
 
   const handleConfirmOrderPaid = async (order: OrderDoc) => {
@@ -648,7 +725,7 @@ export default function App() {
         type: 'red',
         title: 'TIKET TIDAK DITEMUKAN',
         subtitle: `Barcode: ${cleanCode}`,
-        details: 'Kode tiket tidak terdaftar dalam database acara Cinepreneur 2026.'
+        details: 'Kode tiket tidak terdaftar dalam database Cinepreneur 2026.'
       });
       return;
     }
@@ -856,7 +933,7 @@ export default function App() {
                   : 'bg-[#e6eef8] text-slate-600 shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] hover:shadow-[8px_8px_16px_#b8c9df,-8px_-8px_16px_#ffffff]'
               }`}
             >
-              Registrasi & E-Pass
+              Registrasi &amp; E-Pass
             </button>
             {activeTab !== 'public' && (
               <button
@@ -879,12 +956,12 @@ export default function App() {
             
             {/* Neumorphic Hero Card */}
             <div className="bg-[#e6eef8] rounded-3xl p-6 sm:p-10 shadow-[8px_8px_16px_#c3d1e5,-8px_-8px_16px_#ffffff] relative overflow-hidden">
-              <div className="max-w-3xl space-y-4">
+              <div className="max-w-4xl space-y-4">
                 
-                {/* Event Badge */}
+                {/* Brand Badge */}
                 <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#e6eef8] shadow-[inset_2px_2px_4px_#c3d1e5,inset_-2px_-2px_4px_#ffffff] text-sky-600 text-xs font-bold uppercase tracking-wider">
                   <Sparkles className="w-3.5 h-3.5" />
-                  Official Event Portal
+                  Official Event &amp; E-Pass Portal
                 </div>
 
                 <h1 className="text-3xl sm:text-5xl font-extrabold text-slate-800 tracking-tight leading-tight">
@@ -892,58 +969,59 @@ export default function App() {
                 </h1>
                 
                 <p className="text-lg sm:text-xl font-bold text-slate-700">
-                  Talkshow & Film Showcase
+                  Talkshow &amp; Film Showcase — {EVENT_CONFIG.tagline}
                 </p>
 
-                <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-                  Tema: <strong className="text-slate-800">"Building Creative Opportunities Through Cinematic and Digital Innovation"</strong>
+                <p className="text-slate-600 text-sm leading-relaxed max-w-2xl">
+                  Daftarkan diri atau grup (1–{EVENT_CONFIG.maxTicketsPerOrder} orang) untuk menghadiri talkshow kreatif, pemutaran film independen, dan sesi behind the frame. Pembayaran via <strong>QRIS Dinamis otomatis</strong> — status E-Pass berubah <strong>SUKSES</strong> otomatis begitu dana masuk.
                 </p>
 
-                <p className="text-slate-600 text-sm leading-relaxed">
-                  Dapatkan akses penuh ke rangkaian acara Cinepreneur 2026 yang menggabungkan sesi talkshow inspiratif bersama praktisi industri digital serta penayangan karya film eksklusif pada sesi Film Showcase.
-                </p>
-
-                {/* Event Highlights Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
-                  
-                  {/* Date & Time */}
-                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-start gap-3">
-                    <Calendar className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="block text-[11px] font-bold text-slate-500 uppercase">Waktu Pelaksanaan</span>
-                      <span className="text-xs font-bold text-slate-800">Kamis, 10 Des 2026</span>
-                      <span className="text-[11px] text-slate-500 block">08.00 WIB - Selesai</span>
-                    </div>
-                  </div>
-
-                  {/* Location */}
-                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-start gap-3">
-                    <MapPin className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="block text-[11px] font-bold text-slate-500 uppercase">Lokasi Acara</span>
-                      <span className="text-xs font-bold text-slate-800">Aula Global Institute</span>
-                      <span className="text-[11px] text-slate-500 block">Kampus Terpadu</span>
-                    </div>
-                  </div>
-
-                  {/* Pricing Promo */}
-                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-start gap-3">
-                    <Tag className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="block text-[11px] font-bold text-slate-500 uppercase">Harga Tiket Promo</span>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-base font-extrabold text-sky-600">{formatRupiah(EVENT_CONFIG.ticketPrice)}</span>
-                        <span className="text-[11px] text-slate-400 line-through">Rp 100.000</span>
-                      </div>
-                      <span className="text-[10px] text-emerald-600 font-semibold block">Diskon Spesial Terbatas</span>
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* Dynamic Countdown Timer until 10 December 2026 */}
+                {/* Countdown Timer */}
                 <div className="pt-2">
                   <CountdownHero />
+                </div>
+
+                {/* Key Event Info Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-center justify-center text-sky-600 shrink-0">
+                      <Calendar className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tanggal</span>
+                      <span className="text-xs font-bold text-slate-800">{EVENT_CONFIG.dateLabel}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-center justify-center text-sky-600 shrink-0">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Waktu</span>
+                      <span className="text-xs font-bold text-slate-800">{EVENT_CONFIG.timeLabel}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-center justify-center text-sky-600 shrink-0">
+                      <MapPin className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Lokasi</span>
+                      <span className="text-xs font-bold text-slate-800">{EVENT_CONFIG.venue}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] flex items-center justify-center text-emerald-600 shrink-0">
+                      <Tag className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">HTM Promo</span>
+                      <span className="text-sm font-extrabold font-mono text-emerald-600">{formatRupiah(EVENT_CONFIG.ticketPrice)}</span>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Package Inclusions */}
@@ -951,7 +1029,7 @@ export default function App() {
                   <div className="p-3.5 rounded-2xl bg-[#e6eef8] shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] flex items-center gap-3">
                     <CheckCircle2 className="w-5 h-5 text-sky-600 shrink-0" />
                     <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                      <strong>Akses Penuh:</strong> Talkshow + E-Pass Film Showcase & Sesi Behind The Frame • <strong>Bisa daftar rombongan (hingga 10 orang)</strong> dengan QR Dinamis otomatis.
+                      <strong>Paket Termasuk:</strong> {EVENT_CONFIG.packageName}. Setiap peserta mendapatkan E-Pass QR unik setelah pembayaran terverifikasi.
                     </p>
                   </div>
                 </div>
@@ -1237,7 +1315,7 @@ export default function App() {
                             </span>
                           </div>
                           <p className="text-[11px] text-slate-600 leading-relaxed">
-                            <strong>{EVENT_CONFIG.merchantName}</strong> (NMID: <span className="font-mono">{EVENT_CONFIG.merchantNmid}</span>). Setelah klik tombol di bawah, QRIS Dinamis berstandar EMVCo akan dibuat otomatis sesuai harga paket{' '}
+                            <strong>{EVENT_CONFIG.merchantName}</strong> (NMID: <span className="font-mono">{EVENT_CONFIG.merchantNmid}</span>). Setelah klik tombol di bawah, QRIS Dinamis berstandar EMVCo akan dibuat otomatis untuk{' '}
                             <strong>{ticketQuantity} peserta</strong> sehingga Anda tinggal scan &amp; bayar dari aplikasi DANA, GoPay, OVO, ShopeePay, atau m-Banking mana pun.
                           </p>
                         </div>
@@ -1355,20 +1433,20 @@ export default function App() {
                         {isSubmitting ? (
                           <>
                             <RefreshCw className="w-4 h-4 animate-spin" />
-                            <span>Membuat Tagihan &amp; {ticketQuantity} QR Tiket...</span>
+                            <span>Membuat Tagihan &amp; {ticketQuantity} E-Pass QR...</span>
                           </>
                         ) : paymentMethod === 'QRIS_DINAMIS' ? (
                           <>
                             <QrCode className="w-4 h-4" />
                             <span>
-                              Buat QRIS Dinamis • {formatRupiah(ticketQuantity * EVENT_CONFIG.ticketPrice)} ({ticketQuantity} Tiket)
+                              Bayar dengan QRIS • {formatRupiah(ticketQuantity * EVENT_CONFIG.ticketPrice)} ({ticketQuantity} Tiket)
                             </span>
                           </>
                         ) : (
                           <>
                             <CheckCircle2 className="w-4 h-4" />
                             <span>
-                              Kirim Pendaftaran {ticketQuantity} Peserta
+                              Daftar &amp; Kirim Bukti ({ticketQuantity} Tiket)
                             </span>
                           </>
                         )}
@@ -1389,7 +1467,7 @@ export default function App() {
                       Cek Status &amp; E-Pass QR
                     </h3>
                     <p className="text-xs text-slate-600 mt-1">
-                      Masukkan <strong>Email</strong>, <strong>Order ID</strong> (ORD-2026-...), atau <strong>Kode Tiket</strong> (CNR-2026-...) untuk melihat semua E-Pass QR Anda secara realtime.
+                      Masukkan <strong>Email</strong>, <strong>Order ID</strong> (ORD-2026-...), atau <strong>Kode Tiket</strong> (CNR-2026-...) untuk melihat status pendaftaran Anda secara realtime.
                     </p>
                   </div>
 
@@ -1408,7 +1486,7 @@ export default function App() {
                       className="w-full py-3 rounded-2xl bg-[#e6eef8] text-sky-600 font-bold text-xs shadow-[6px_6px_12px_#c3d1e5,-6px_-6px_12px_#ffffff] hover:shadow-[8px_8px_16px_#b8c9df,-8px_-8px_16px_#ffffff] active:shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] transition flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {isSearching ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                      <span>Periksa Status Tiket</span>
+                      <span>Periksa Status Pembayaran</span>
                     </button>
                   </form>
                 </div>
@@ -1417,9 +1495,9 @@ export default function App() {
                 {hasSearched && searchResults.length === 0 && (
                   <div className="bg-[#e6eef8] rounded-3xl p-6 shadow-[8px_8px_16px_#c3d1e5,-8px_-8px_16px_#ffffff] text-center space-y-2">
                     <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
-                    <h4 className="text-sm font-bold text-slate-800">Tiket Belum Ditemukan</h4>
+                    <h4 className="text-sm font-bold text-slate-800">Pesanan Belum Ditemukan</h4>
                     <p className="text-xs text-slate-600">
-                      Pencarian <strong className="text-slate-800">{searchEmail}</strong> belum terdaftar. Pastikan email atau kode order/tiket sudah benar.
+                      Pencarian <strong className="text-slate-800">{searchEmail}</strong> belum terdaftar. Pastikan email atau kode order/voucher sudah benar.
                     </p>
                   </div>
                 )}
@@ -1453,7 +1531,7 @@ export default function App() {
                 <p className="text-xs text-slate-600">
                   {adminNeedsClaim
                     ? 'Kata sandi admin server belum diatur. Buat kata sandi baru untuk mengamankan verifikasi pembayaran QRIS.'
-                    : 'Portal khusus panitia verifikasi pembayaran QRIS & gate check-in Cinepreneur 2026.'}
+                    : 'Portal khusus admin verifikasi pembayaran QRIS Cinepreneur 2026.'}
                 </p>
               </div>
 
@@ -1730,9 +1808,22 @@ export default function App() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <span className="text-[10px] text-emerald-700 font-semibold font-mono">
-                                      {ord.paid_source || 'PAID'}
-                                    </span>
+                                    <div className="inline-flex items-center justify-end gap-2">
+                                      <span className="text-[10px] text-emerald-700 font-semibold font-mono">
+                                        {ord.paid_source || 'PAID'}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResendOrderEmails(ord)}
+                                        disabled={resendingOrderId === ord.order_id}
+                                        className="px-2.5 py-1.5 rounded-xl bg-[#e6eef8] text-sky-700 border border-sky-200 text-[11px] font-bold shadow-[2px_2px_4px_#c3d1e5,-2px_-2px_4px_#ffffff] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                      >
+                                        <Mail className="w-3 h-3" />
+                                        <span>
+                                          {resendingOrderId === ord.order_id ? 'Mengirim...' : 'Kirim Ulang Email'}
+                                        </span>
+                                      </button>
+                                    </div>
                                   )}
                                 </td>
                             </tr>
@@ -1744,7 +1835,11 @@ export default function App() {
                 </div>
 
                 {/* Live REST API Catalog & Multi-Gateway Webhook Panel */}
-                <PaymentApiPanel />
+                <PaymentApiPanel
+                  isAdminLoggedIn={isAdminLoggedIn}
+                  adminBearerToken={adminBearerToken}
+                  defaultTestEmail={adminEmail}
+                />
               </div>
             )}
 
@@ -1923,7 +2018,7 @@ export default function App() {
                 <div>
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e6eef8] shadow-[inset_2px_2px_4px_#c3d1e5,inset_-2px_-2px_4px_#ffffff] text-sky-600 text-[11px] font-bold uppercase tracking-wider mb-2">
                     <QrCode className="w-3.5 h-3.5" />
-                    Tiket E-Pass Scanner
+                    Official E-Pass Scanner
                   </div>
                   <h3 className="text-xl sm:text-2xl font-extrabold text-slate-800">
                     Scanner Cinepreneur 2026
@@ -2239,7 +2334,7 @@ export default function App() {
             &copy; 2026 <strong className="text-slate-700">Cinepreneur 2026</strong>. Visual Creativity for Sustainable Business Development.
           </div>
           <div className="text-[11px] text-slate-500 font-medium">
-            Kamis, 10 Desember 2026 • Aula Global Institute
+            {EVENT_CONFIG.dateLabel} • {EVENT_CONFIG.venue}
           </div>
         </div>
       </footer>

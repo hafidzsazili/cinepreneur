@@ -1,24 +1,24 @@
 /**
- * Shared Cinepreneur 2026 event & ticketing configuration constants.
+ * Shared Cinepreneur 2026 event configuration constants.
  */
 
 export const EVENT_CONFIG = {
   name: 'Cinepreneur 2026',
   subtitle: 'Talkshow & Film Showcase',
   tagline: 'Visual Creativity for Sustainable Business Development',
-  theme: 'Building Creative Opportunities Through Cinematic and Digital Innovation',
+  theme: 'Visual Creativity for Sustainable Business Development',
   packageName: 'Talkshow + E-Pass Film Showcase & Sesi Behind The Frame',
   dateLabel: 'Kamis, 10 Desember 2026',
-  timeLabel: '08.00 WIB - Selesai',
+  timeLabel: '08.00 WIB – Selesai',
   venue: 'Aula Global Institute',
-  venueSub: 'Kampus Terpadu',
-  /** Event start timestamp in WIB (UTC+07:00) */
+  venueSub: 'Kampus Utama',
+  /** Event start timestamp in Asia/Jakarta (WIB, UTC+07:00) */
   eventStartIso: '2026-12-10T08:00:00+07:00',
-  /** Official promo ticket price per person in IDR */
+  /** Ticket price per person in IDR */
   ticketPrice: 10,
-  /** Normal strikethrough ticket price per person in IDR */
+  /** Normal strikethrough price reference in IDR */
   normalPrice: 100000,
-  /** Max participants allowed in a single group registration order */
+  /** Max tickets allowed in a single group order */
   maxTicketsPerOrder: 10,
   /** Payment window expiry duration for dynamic QRIS orders (minutes) */
   paymentExpiryMinutes: 15,

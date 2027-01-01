@@ -281,7 +281,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
     ctx.fillText('Scan QRIS ini — nominal akan otomatis terisi tepat!', 310, 738);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '500 13px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Cinepreneur 2026 • Aula Global Institute', 310, 785);
+    ctx.fillText('Cinepreneur 2026 • Talkshow & Film Showcase', 310, 785);
 
     const a = document.createElement('a');
     a.download = `QRIS_${checkout.order.order_id}_${checkout.order.total_amount}.png`;
@@ -353,7 +353,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-md mx-auto">
               Total dibayarkan <strong className="text-slate-800">{formatRupiah(checkout.order.total_amount)}</strong> (Order{' '}
-              <span className="font-mono font-bold text-sky-600">{checkout.order.order_id}</span>). Setiap peserta kini memiliki QR Code unik tersendiri di bawah ini.
+              <span className="font-mono font-bold text-sky-600">{checkout.order.order_id}</span>). Setiap peserta kini memiliki QR Code E-Pass unik tersendiri di bawah ini.
             </p>
           </div>
 
@@ -391,7 +391,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
             Order ID: <span className="font-mono font-bold text-sky-600">{checkout.order.order_id}</span> •{' '}
-            <strong>{checkout.order.quantity} Peserta</strong> ({checkout.order.ticket_codes.length} QR E-Pass)
+            <strong>{checkout.order.quantity} Peserta</strong> ({checkout.order.ticket_codes.length} E-Pass QR)
           </p>
         </div>
 
@@ -511,7 +511,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600">
-                Harga Tiket × {checkout.order.quantity} orang
+                Tiket Cinepreneur ({checkout.order.quantity} × {formatRupiah(checkout.order.unit_price)})
               </span>
               <span className="font-semibold text-slate-800">
                 {formatRupiah(checkout.order.base_amount)}
@@ -563,7 +563,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
             <p className="text-[11px] text-slate-600 leading-relaxed">
               Sistem memeriksa mutasi dana setiap <strong>5 detik</strong> secara otomatis. Begitu dana sebesar{' '}
               <strong className="font-mono text-slate-800">{formatRupiah(checkout.order.total_amount)}</strong> masuk, status berubah menjadi{' '}
-              <strong className="text-emerald-700">SUKSES</strong> dan semua {checkout.order.quantity} QR E-Pass langsung aktif.
+              <strong className="text-emerald-700">SUKSES</strong> dan semua {checkout.order.quantity} E-Pass QR langsung aktif.
             </p>
 
             <button
@@ -627,7 +627,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
           {/* Reserved Ticket Codes Preview */}
           <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] space-y-2">
             <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
-              {checkout.participants.length} Tiket QR Dipesan
+              {checkout.participants.length} Tiket E-Pass QR Dipesan
             </span>
             <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
               {checkout.participants.map((p, idx) => (

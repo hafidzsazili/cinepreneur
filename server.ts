@@ -11,6 +11,13 @@ import {
   parseQrisInfo,
   verifyQrisCrc,
 } from './src/lib/qris.ts';
+import {
+  getSmtpStatus,
+  sendOrderConfirmationEmails,
+  type EmailEventDiagnostic,
+  type EmailOrderPayload,
+  type EmailParticipant,
+} from './serverMailer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,9 +58,101 @@ interface PaymentOrderRecord {
   participants: StoredParticipantSummary[];
   buyerEmail: string;
   lookupToken: string;
+  emailDispatchStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'NOT_CONFIGURED';
+  emailSentAt?: string;
+  emailLastError?: string;
 }
 
 const ordersById = new Map<string, PaymentOrderRecord>();
+
+const recentEmailEvents: EmailEventDiagnostic[] = [];
+const emailSendingIds = new Set<string>();
+let totalEmailsDispatched = 0;
+
+function recordEmailEvent(event: EmailEventDiagnostic): void {
+  recentEmailEvents.unshift(event);
+  if (recentEmailEvents.length > 20) {
+    recentEmailEvents.length = 20;
+  }
+}
+
+function toEmailOrderPayload(order: PaymentOrderRecord): EmailOrderPayload {
+  const buyerName = order.participants[0]?.name || 'Peserta Cinepreneur';
+  return {
+    orderId: order.orderId,
+    buyerName,
+    buyerEmail: order.buyerEmail,
+    quantity: order.quantity,
+    unitPrice: order.unitPrice,
+    baseAmount: order.baseAmount,
+    uniqueCode: order.uniqueCode,
+    totalAmount: order.totalAmount,
+    paymentMethod: 'QRIS_DINAMIS',
+    merchantName: order.merchantName,
+    merchantNmid: order.merchantNmid,
+    paidAt: order.paidAt,
+    paidSource: order.paidSource,
+    paymentRef: order.paymentRef,
+    participants: order.participants.map((p) => ({
+      name: p.name,
+      email: p.email,
+      phone: p.phone,
+      institution: p.institution,
+      ticket_code: p.ticket_code,
+    })),
+  };
+}
+
+function triggerOrderEmailsAsync(order: PaymentOrderRecord, force = false): void {
+  if (!order.buyerEmail) return;
+  if (!force && (order.emailDispatchStatus === 'SENT' || emailSendingIds.has(order.orderId))) {
+    return;
+  }
+  const smtp = getSmtpStatus();
+  if (!smtp.configured) {
+    order.emailDispatchStatus = 'NOT_CONFIGURED';
+    return;
+  }
+  emailSendingIds.add(order.orderId);
+  order.emailDispatchStatus = 'PENDING';
+  const payload = toEmailOrderPayload(order);
+
+  void sendOrderConfirmationEmails(payload)
+    .then((res) => {
+      order.emailDispatchStatus = res.ok ? 'SENT' : 'FAILED';
+      order.emailSentAt = res.sentAt;
+      order.emailLastError = res.errors.length > 0 ? res.errors.join(' | ') : undefined;
+      if (res.invoiceSent) totalEmailsDispatched += 1;
+      totalEmailsDispatched += res.epassSentCount;
+      recordEmailEvent({
+        at: res.sentAt,
+        orderId: order.orderId,
+        ok: res.ok,
+        invoiceSent: res.invoiceSent,
+        epassSentCount: res.epassSentCount,
+        epassTotalCount: res.epassTotalCount,
+        error: res.errors[0],
+      });
+    })
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      order.emailDispatchStatus = 'FAILED';
+      order.emailLastError = msg;
+      recordEmailEvent({
+        at: new Date().toISOString(),
+        orderId: order.orderId,
+        ok: false,
+        invoiceSent: false,
+        epassSentCount: 0,
+        epassTotalCount: payload.participants.length,
+        error: msg,
+      });
+      console.error('[mailer] Async email trigger failed:', order.orderId, msg);
+    })
+    .finally(() => {
+      emailSendingIds.delete(order.orderId);
+    });
+}
 
 interface IncomingWebhookCredit {
   id: string;
@@ -453,6 +552,8 @@ function publicOrderView(order: PaymentOrderRecord) {
     paidAt: order.paidAt || null,
     paidSource: order.paidSource || null,
     paymentRef: order.paymentRef || null,
+    emailDispatchStatus: order.emailDispatchStatus || null,
+    emailSentAt: order.emailSentAt || null,
   };
 }
 
@@ -502,6 +603,7 @@ async function createApp() {
     const webhookConfigured = Boolean(process.env.PAYMENT_WEBHOOK_SECRET?.trim());
     const mutationApiConfigured = Boolean(process.env.QRIS_MUTATION_API_URL?.trim());
     const adminConfigured = Boolean(process.env.ADMIN_PASSCODE?.trim() || claimedAdminHash);
+    const smtp = getSmtpStatus();
 
     res.json({
       ticketPrice: TICKET_PRICE,
@@ -515,6 +617,8 @@ async function createApp() {
       mutationApiConfigured,
       autoGatewayMode: webhookConfigured || mutationApiConfigured ? 'LIVE' : 'WEBHOOK_READY',
       adminConfigured,
+      emailConfigured: smtp.configured,
+      smtpMaskedUser: smtp.maskedUser,
     });
   });
 
@@ -523,6 +627,7 @@ async function createApp() {
     const info = parseQrisInfo(getStaticQrisPayload());
     const webhookConfigured = Boolean(process.env.PAYMENT_WEBHOOK_SECRET?.trim());
     const mutationApiConfigured = Boolean(process.env.QRIS_MUTATION_API_URL?.trim());
+    const smtp = getSmtpStatus();
     res.json({
       merchantName: info.merchantName,
       merchantNmid: info.nmid,
@@ -530,6 +635,12 @@ async function createApp() {
       acquirer: info.acquirer,
       webhookConfigured,
       mutationApiConfigured,
+      emailConfigured: smtp.configured,
+      smtpMaskedUser: smtp.maskedUser,
+      emailStats: {
+        totalSent: totalEmailsDispatched,
+        lastEvent: recentEmailEvents[0] || null,
+      },
       supportedGateways: ['DANA (MacroDroid / Tasker)', 'Moota', 'Midtrans', 'Xendit', 'Tripay'],
       webhookStats: {
         totalReceived: recentWebhookEvents.length,
@@ -688,7 +799,8 @@ async function createApp() {
       }
 
       const quantity = participants.length;
-      const baseAmount = quantity * TICKET_PRICE;
+      const unitPrice = TICKET_PRICE;
+      const baseAmount = quantity * unitPrice;
       const useUniqueCode = req.body?.useUniqueCode === true;
       const uniqueCode = useUniqueCode ? allocateUniqueCode(baseAmount) : 0;
       const totalAmount = baseAmount + uniqueCode;
@@ -714,7 +826,7 @@ async function createApp() {
       const record: PaymentOrderRecord = {
         orderId,
         quantity,
-        unitPrice: TICKET_PRICE,
+        unitPrice,
         baseAmount,
         uniqueCode,
         totalAmount,
@@ -783,6 +895,7 @@ async function createApp() {
         order.paidAt = new Date().toISOString();
         order.paidSource = 'WEBHOOK';
         order.paymentRef = credit.reference;
+        triggerOrderEmailsAsync(order);
       }
     }
 
@@ -794,6 +907,7 @@ async function createApp() {
         order.paidAt = new Date().toISOString();
         order.paidSource = 'MUTATION_API';
         order.paymentRef = `MUT-${order.totalAmount}`;
+        triggerOrderEmailsAsync(order);
       }
     }
 
@@ -887,6 +1001,7 @@ async function createApp() {
 
     const result = processIncomingPaymentMatch(normalizedBody, { queueIfUnmatched: true });
     if (result.matched && result.order) {
+      triggerOrderEmailsAsync(result.order);
       recordWebhookEvent({
         httpStatus: 200,
         outcome: 'MATCHED',
@@ -1064,10 +1179,179 @@ async function createApp() {
     order.paidAt = new Date().toISOString();
     order.paidSource = 'ADMIN_MANUAL';
     order.paymentRef = sanitizeText(req.body?.paymentRef, 64) || `ADM-${Date.now()}`;
+    triggerOrderEmailsAsync(order);
     res.json({
       updatedServer: true,
       order: publicOrderView(order),
     });
+  });
+
+  // Protected admin route: send or resend the 2 confirmation emails (Invoice PDF + QR E-Pass)
+  app.post('/api/payments/send-emails', requireAdminAuth, async (req, res) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const orderId = sanitizeText(req.body?.orderId, 40).toUpperCase();
+    const force = req.body?.force !== false;
+    const serverOrder = isValidOrderId(orderId) ? ordersById.get(orderId) : undefined;
+
+    let payload: EmailOrderPayload | null = null;
+    if (serverOrder) {
+      payload = toEmailOrderPayload(serverOrder);
+    } else if (req.body?.orderSnapshot && typeof req.body.orderSnapshot === 'object') {
+      const snap = req.body.orderSnapshot as Record<string, unknown>;
+      const buyerEmail = sanitizeText(snap.buyerEmail, 160).toLowerCase();
+      if (!isValidOrderId(orderId) || !emailRegex.test(buyerEmail)) {
+        res.status(400).json({ error: 'Order ID atau email pembeli pada snapshot tidak valid.' });
+        return;
+      }
+
+      const rawParticipants = Array.isArray(snap.participants) ? snap.participants.slice(0, MAX_TICKETS) : [];
+      const participants: EmailParticipant[] = rawParticipants
+        .map((item, idx) => {
+          const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+          const pEmail = sanitizeText(rec.email, 160).toLowerCase() || buyerEmail;
+          return {
+            name: sanitizeText(rec.name, 120) || `Peserta ${idx + 1}`,
+            email: emailRegex.test(pEmail) ? pEmail : buyerEmail,
+            phone: sanitizeText(rec.phone, 40) || '-',
+            institution: sanitizeText(rec.institution, 120) || '-',
+            ticket_code: sanitizeText(rec.ticket_code, 40).toUpperCase(),
+          };
+        })
+        .filter((p) => p.ticket_code.length > 0);
+
+      if (participants.length === 0) {
+        res.status(400).json({ error: 'Data peserta/kode tiket kosong untuk pengiriman email.' });
+        return;
+      }
+
+      const info = parseQrisInfo(getStaticQrisPayload());
+      const unitPrice = Number.isFinite(Number(snap.unitPrice)) && Number(snap.unitPrice) > 0 ? Number(snap.unitPrice) : TICKET_PRICE;
+      const quantity = Math.min(Math.max(participants.length, 1), MAX_TICKETS);
+      const baseAmount =
+        Number.isFinite(Number(snap.baseAmount)) && Number(snap.baseAmount) > 0
+          ? Number(snap.baseAmount)
+          : unitPrice * quantity;
+      const uniqueCode = Number.isFinite(Number(snap.uniqueCode)) && Number(snap.uniqueCode) >= 0 ? Number(snap.uniqueCode) : 0;
+      const totalAmount =
+        Number.isFinite(Number(snap.totalAmount)) && Number(snap.totalAmount) > 0
+          ? Number(snap.totalAmount)
+          : baseAmount + uniqueCode;
+
+      payload = {
+        orderId,
+        buyerName: sanitizeText(snap.buyerName, 120) || participants[0].name,
+        buyerEmail,
+        quantity,
+        unitPrice,
+        baseAmount,
+        uniqueCode,
+        totalAmount,
+        paymentMethod: snap.paymentMethod === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'QRIS_DINAMIS',
+        merchantName: sanitizeText(snap.merchantName, 100) || info.merchantName,
+        merchantNmid: sanitizeText(snap.merchantNmid, 60) || info.nmid,
+        paidAt: typeof snap.paidAt === 'string' && snap.paidAt ? snap.paidAt : new Date().toISOString(),
+        paidSource: sanitizeText(snap.paidSource, 32) || 'ADMIN_MANUAL',
+        paymentRef: sanitizeText(snap.paymentRef, 64) || undefined,
+        participants,
+      };
+    }
+
+    if (!payload) {
+      res.status(400).json({ error: 'Order tidak ditemukan di memori server dan snapshot tidak disediakan.' });
+      return;
+    }
+
+    if (!force && serverOrder?.emailDispatchStatus === 'SENT') {
+      res.json({ ok: true, alreadySent: true, orderId: payload.orderId });
+      return;
+    }
+
+    const result = await sendOrderConfirmationEmails(payload);
+    if (serverOrder) {
+      serverOrder.emailDispatchStatus = result.configured ? (result.ok ? 'SENT' : 'FAILED') : 'NOT_CONFIGURED';
+      serverOrder.emailSentAt = result.sentAt;
+      serverOrder.emailLastError = result.errors.length > 0 ? result.errors.join(' | ') : undefined;
+    }
+    if (result.configured) {
+      if (result.invoiceSent) totalEmailsDispatched += 1;
+      totalEmailsDispatched += result.epassSentCount;
+      recordEmailEvent({
+        at: result.sentAt,
+        orderId: payload.orderId,
+        ok: result.ok,
+        invoiceSent: result.invoiceSent,
+        epassSentCount: result.epassSentCount,
+        epassTotalCount: result.epassTotalCount,
+        error: result.errors[0],
+      });
+    }
+
+    if (!result.configured) {
+      res.status(400).json(result);
+      return;
+    }
+    res.json({ ...result, orderId: payload.orderId });
+  });
+
+  // Protected admin route: send a 2-email test (Invoice PDF + QR E-Pass) to verify Gmail App Password
+  app.post('/api/payments/test-email', requireAdminAuth, async (req, res) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const toEmail = sanitizeText(req.body?.toEmail, 160).toLowerCase();
+    if (!emailRegex.test(toEmail)) {
+      res.status(400).json({ error: 'Masukkan alamat email tujuan yang valid.' });
+      return;
+    }
+
+    const smtp = getSmtpStatus();
+    if (!smtp.configured) {
+      res.status(400).json({
+        ok: false,
+        configured: false,
+        error: 'SMTP_USER dan SMTP_PASS (Gmail App Password) belum diisi di Settings → Secrets.',
+      });
+      return;
+    }
+
+    const info = parseQrisInfo(getStaticQrisPayload());
+    const testOrder: EmailOrderPayload = {
+      orderId: 'ORD-2026-TEST01',
+      buyerName: 'Peserta Uji Coba',
+      buyerEmail: toEmail,
+      quantity: 1,
+      unitPrice: TICKET_PRICE,
+      baseAmount: TICKET_PRICE,
+      uniqueCode: 0,
+      totalAmount: TICKET_PRICE,
+      paymentMethod: 'QRIS_DINAMIS',
+      merchantName: info.merchantName,
+      merchantNmid: info.nmid,
+      paidAt: new Date().toISOString(),
+      paidSource: 'SANDBOX_TEST',
+      paymentRef: 'TEST-GMAIL-SMTP',
+      participants: [
+        {
+          name: 'Peserta Uji Coba Cinepreneur',
+          email: toEmail,
+          phone: '081234567890',
+          institution: 'Global Institute',
+          ticket_code: 'CNR-2026-DEMO1',
+        },
+      ],
+    };
+
+    const result = await sendOrderConfirmationEmails(testOrder);
+    if (result.invoiceSent) totalEmailsDispatched += 1;
+    totalEmailsDispatched += result.epassSentCount;
+    recordEmailEvent({
+      at: result.sentAt,
+      orderId: testOrder.orderId,
+      ok: result.ok,
+      invoiceSent: result.invoiceSent,
+      epassSentCount: result.epassSentCount,
+      epassTotalCount: result.epassTotalCount,
+      error: result.errors[0],
+    });
+    res.status(result.ok ? 200 : 500).json({ ...result, toEmail, orderId: testOrder.orderId });
   });
 
   // Protected admin route: list server-side payment records

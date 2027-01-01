@@ -128,7 +128,7 @@ export const MultiTicketPassCard: React.FC<MultiTicketPassCardProps> = ({
     ctx.fillText(EVENT_CONFIG.venue, 320, 772);
 
     const link = document.createElement('a');
-    link.download = `EPass_${ticket.ticket_code}_${ticket.name.replace(/\s+/g, '_')}.png`;
+    link.download = `EPass_Cinepreneur2026_${ticket.ticket_code}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   };
@@ -160,7 +160,7 @@ export const MultiTicketPassCard: React.FC<MultiTicketPassCardProps> = ({
             </div>
             <div>
               <span className="text-xs font-extrabold text-slate-800 block">
-                {highlightTitle || `Pesanan Grup • ${tickets.length} E-Pass QR Aktif`}
+                {highlightTitle || `Order Grup • ${tickets.length} E-Pass Aktif`}
               </span>
               {orderId && (
                 <span className="text-[11px] font-mono text-sky-600 font-bold">
@@ -191,7 +191,7 @@ export const MultiTicketPassCard: React.FC<MultiTicketPassCardProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-white/70 gap-2">
               <div>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  {isGroup ? `E-Pass Peserta #${index + 1} dari ${tickets.length}` : 'Official E-Pass'}
+                  {isGroup ? `E-Pass #${index + 1} dari ${tickets.length}` : 'OFFICIAL E-PASS'}
                 </span>
                 <h4 className="text-base font-extrabold text-slate-800">Cinepreneur 2026</h4>
               </div>
@@ -248,7 +248,7 @@ export const MultiTicketPassCard: React.FC<MultiTicketPassCardProps> = ({
               <p className="text-[11px] text-slate-500">
                 {ticket.status === 'SUKSES'
                   ? 'Tiket aktif! Tunjukkan QR ini saat check-in di Aula Global Institute.'
-                  : 'Menunggu konfirmasi pembayaran agar QR tiket dapat dipindai di pintu masuk.'}
+                  : 'Menunggu konfirmasi pembayaran agar tiket E-Pass aktif.'}
               </p>
 
               <button
