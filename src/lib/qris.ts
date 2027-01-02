@@ -11,8 +11,13 @@
 export const OFFICIAL_STATIC_QRIS =
   '00020101021126570011ID.DANA.WWW011893600915391247807102099124780710303UMI51440014ID.CO.QRIS.WWW0215ID10254055177290303UMI5204599953033605802ID5914Hafidz digital6014Kab. Tangerang610515571630480AB';
 
+const viteBaseUrl =
+  typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
+    ? import.meta.env.BASE_URL
+    : '/';
+
 export const OFFICIAL_QRIS_IMAGE_PATH =
-  '/assets/aistudio/qr_ID1025405517729_15.10.26_1792069034_1792069034201_9b6ce53a.jpeg';
+  `${viteBaseUrl}assets/aistudio/qr_ID1025405517729_15.10.26_1792069034_1792069034201_9b6ce53a.jpeg`;
 
 export type QrisFeeType = 'rupiah' | 'percent';
 

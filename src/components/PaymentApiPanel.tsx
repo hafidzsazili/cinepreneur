@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Copy, Check, Code2, ExternalLink, RefreshCw, ShieldCheck, Webhook, Mail, Send, MessageCircle } from 'lucide-react';
+import { apiUrl, getApiBaseUrl } from '../lib/apiBase';
 
 interface ApiEndpointItem {
   method: string;
@@ -85,7 +86,9 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://domain-anda';
+  const origin =
+    getApiBaseUrl() ||
+    (typeof window !== 'undefined' ? window.location.origin : 'https://cinepreneur.ai.studio');
 
   useEffect(() => {
     if (defaultTestEmail && !testEmailInput) {
@@ -95,7 +98,7 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
 
   const loadApiInfo = useCallback(() => {
     setRefreshing(true);
-    fetch('/api/payments/api-info')
+    fetch(apiUrl('/api/payments/api-info'))
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.endpoints)) {
@@ -130,7 +133,7 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
     setSendingTestWa(true);
     setTestWaFeedback(null);
     try {
-      const resp = await fetch('/api/payments/test-whatsapp', {
+      const resp = await fetch(apiUrl('/api/payments/test-whatsapp'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -173,7 +176,7 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
     setSendingTestEmail(true);
     setTestEmailFeedback(null);
     try {
-      const resp = await fetch('/api/payments/test-email', {
+      const resp = await fetch(apiUrl('/api/payments/test-email'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -631,7 +634,7 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   {isGet && !ep.path.includes(':') && (
                     <a
-                      href={ep.path}
+                      href={apiUrl(ep.path)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-2.5 py-1.5 rounded-xl bg-[#e6eef8] text-sky-700 hover:text-sky-800 text-[10px] font-bold shadow-[3px_3px_6px_#c3d1e5,-3px_-3px_6px_#ffffff] inline-flex items-center gap-1"

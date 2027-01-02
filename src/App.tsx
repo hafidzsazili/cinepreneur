@@ -65,6 +65,7 @@ import {
   generateTicketCode,
 } from './lib/config';
 import { generateCinepreneurDynamicQris } from './lib/qris';
+import { apiUrl } from './lib/apiBase';
 
 interface ParticipantFormEntry {
   name: string;
@@ -241,7 +242,7 @@ export default function App() {
       }
     );
 
-    fetch('/api/payments/config')
+    fetch(apiUrl('/api/payments/config'))
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
         if (cfg) {
@@ -391,7 +392,7 @@ export default function App() {
 
         // Try authoritative backend payment gateway route first
         try {
-          const resp = await fetch('/api/payments/create', {
+          const resp = await fetch(apiUrl('/api/payments/create'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -536,7 +537,7 @@ export default function App() {
 
     try {
       const endpoint = adminNeedsClaim ? '/api/payments/admin-claim' : '/api/payments/admin-login';
-      const resp = await fetch(endpoint, {
+      const resp = await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: emailClean, passcode: adminPassword }),
@@ -599,7 +600,7 @@ export default function App() {
               ticket_code: code,
             }));
 
-      const resp = await fetch('/api/payments/send-emails', {
+      const resp = await fetch(apiUrl('/api/payments/send-emails'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -668,7 +669,7 @@ export default function App() {
         return;
       }
 
-      const resp = await fetch('/api/payments/send-whatsapp', {
+      const resp = await fetch(apiUrl('/api/payments/send-whatsapp'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -718,7 +719,7 @@ export default function App() {
     const refCode = `ADM-${Date.now().toString().slice(-6)}`;
     if (adminBearerToken) {
       try {
-        await fetch('/api/payments/admin-verify', {
+        await fetch(apiUrl('/api/payments/admin-verify'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -741,7 +742,7 @@ export default function App() {
       return;
     }
     try {
-      const resp = await fetch('/api/payments/simulate-webhook', {
+      const resp = await fetch(apiUrl('/api/payments/simulate-webhook'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

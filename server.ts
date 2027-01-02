@@ -703,6 +703,35 @@ async function createApp() {
     next();
   });
 
+  // Allow cross-origin API calls from GitHub Pages frontend (and any configured ALLOWED_ORIGINS)
+  const allowedOrigins = new Set<string>(
+    [
+      'https://hafidzsazili.github.io',
+      ...(process.env.ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((o) => o.trim().replace(/\/+$/, ''))
+        .filter((o) => /^https?:\/\//i.test(o)),
+    ]
+  );
+
+  app.use('/api', (req, res, next) => {
+    const reqOrigin = String(req.headers.origin || '').trim().replace(/\/+$/, '');
+    if (reqOrigin && allowedOrigins.has(reqOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Webhook-Secret, X-Callback-Token'
+      );
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Public gateway status info (no secrets leaked)
   app.get('/api/payments/config', (_req, res) => {
     const info = parseQrisInfo(getStaticQrisPayload());

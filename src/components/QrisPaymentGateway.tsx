@@ -27,6 +27,7 @@ import { padTwoDigits } from '../lib/countdown';
 import { MultiTicketPassCard } from './MultiTicketPassCard';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { apiUrl } from '../lib/apiBase';
 
 export interface ActiveQrisCheckout {
   order: OrderDoc;
@@ -182,7 +183,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
       if (orderStatus === 'PAID') return;
       if (isManual) setIsChecking(true);
       try {
-        const resp = await fetch(`/api/payments/check/${encodeURIComponent(checkout.order.order_id)}`);
+        const resp = await fetch(apiUrl(`/api/payments/check/${encodeURIComponent(checkout.order.order_id)}`));
         if (!resp.ok) throw new Error('Gagal terhubung ke server pengecekan');
         const data = await resp.json();
         const timeNow = new Date().toLocaleTimeString('id-ID', {
@@ -582,7 +583,7 @@ export const QrisPaymentGateway: React.FC<QrisPaymentGatewayProps> = ({
                 onClick={async () => {
                   setIsChecking(true);
                   try {
-                    const r = await fetch('/api/payments/simulate-webhook', {
+                    const r = await fetch(apiUrl('/api/payments/simulate-webhook'), {
                       method: 'POST',
                       headers: {
                         'Content-Type': 'application/json',
