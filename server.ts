@@ -12,12 +12,48 @@ import {
   verifyQrisCrc,
 } from './src/lib/qris.ts';
 import {
+  generateInvoicePdfBuffer,
   getSmtpStatus,
   sendOrderConfirmationEmails,
   type EmailEventDiagnostic,
   type EmailOrderPayload,
   type EmailParticipant,
 } from './serverMailer.ts';
+import {
+  getWhatsAppStatus,
+  normalizeWhatsAppChatId,
+  sendOrderConfirmationWhatsApp,
+  verifyMediaToken,
+  type WhatsAppEventDiagnostic,
+} from './serverWhatsApp.ts';
+
+const invoiceSnapshotCache = new Map<string, EmailOrderPayload>();
+
+function cacheInvoiceSnapshot(order: EmailOrderPayload): void {
+  if (invoiceSnapshotCache.size >= 50) {
+    const oldest = invoiceSnapshotCache.keys().next().value;
+    if (oldest) invoiceSnapshotCache.delete(oldest);
+  }
+  invoiceSnapshotCache.set(order.orderId.toUpperCase(), order);
+}
+
+function resolvePublicOrigin(req: Request): string {
+  const fromEnv = (process.env.PUBLIC_BASE_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (fromEnv && /^https?:\/\//i.test(fromEnv)) {
+    try {
+      return new URL(fromEnv).origin;
+    } catch {
+      // fall through
+    }
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (host) {
+    const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https';
+    return `${proto}://${host}`;
+  }
+  return 'https://cinepreneur.ai.studio';
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,6 +97,9 @@ interface PaymentOrderRecord {
   emailDispatchStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'NOT_CONFIGURED';
   emailSentAt?: string;
   emailLastError?: string;
+  whatsappDispatchStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'NOT_CONFIGURED';
+  whatsappSentAt?: string;
+  whatsappLastError?: string;
 }
 
 const ordersById = new Map<string, PaymentOrderRecord>();
@@ -69,10 +108,21 @@ const recentEmailEvents: EmailEventDiagnostic[] = [];
 const emailSendingIds = new Set<string>();
 let totalEmailsDispatched = 0;
 
+const recentWhatsAppEvents: WhatsAppEventDiagnostic[] = [];
+const whatsappSendingIds = new Set<string>();
+let totalWhatsAppDispatched = 0;
+
 function recordEmailEvent(event: EmailEventDiagnostic): void {
   recentEmailEvents.unshift(event);
   if (recentEmailEvents.length > 20) {
     recentEmailEvents.length = 20;
+  }
+}
+
+function recordWhatsAppEvent(event: WhatsAppEventDiagnostic): void {
+  recentWhatsAppEvents.unshift(event);
+  if (recentWhatsAppEvents.length > 20) {
+    recentWhatsAppEvents.length = 20;
   }
 }
 
@@ -151,6 +201,62 @@ function triggerOrderEmailsAsync(order: PaymentOrderRecord, force = false): void
     })
     .finally(() => {
       emailSendingIds.delete(order.orderId);
+    });
+
+  // Also trigger optional self-hosted WAHA WhatsApp dispatch (no-op if WHATSAPP_API_URL is unset)
+  triggerOrderWhatsAppAsync(order, force);
+}
+
+function triggerOrderWhatsAppAsync(order: PaymentOrderRecord, force = false): void {
+  if (!force && (order.whatsappDispatchStatus === 'SENT' || whatsappSendingIds.has(order.orderId))) {
+    return;
+  }
+  const wa = getWhatsAppStatus();
+  if (!wa.configured) {
+    order.whatsappDispatchStatus = 'NOT_CONFIGURED';
+    return;
+  }
+  whatsappSendingIds.add(order.orderId);
+  order.whatsappDispatchStatus = 'PENDING';
+  const payload = toEmailOrderPayload(order);
+  cacheInvoiceSnapshot(payload);
+
+  void sendOrderConfirmationWhatsApp(payload)
+    .then((res) => {
+      order.whatsappDispatchStatus = res.ok ? 'SENT' : 'FAILED';
+      order.whatsappSentAt = res.sentAt;
+      order.whatsappLastError = res.errors.length > 0 ? res.errors.join(' | ') : undefined;
+      if (res.invoiceSent) totalWhatsAppDispatched += 1;
+      totalWhatsAppDispatched += res.epassSentCount;
+      recordWhatsAppEvent({
+        at: res.sentAt,
+        orderId: order.orderId,
+        provider: res.provider,
+        ok: res.ok,
+        invoiceSent: res.invoiceSent,
+        epassSentCount: res.epassSentCount,
+        epassTotalCount: res.epassTotalCount,
+        error: res.errors[0],
+      });
+    })
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      order.whatsappDispatchStatus = 'FAILED';
+      order.whatsappLastError = msg;
+      recordWhatsAppEvent({
+        at: new Date().toISOString(),
+        orderId: order.orderId,
+        provider: wa.provider,
+        ok: false,
+        invoiceSent: false,
+        epassSentCount: 0,
+        epassTotalCount: payload.participants.length,
+        error: msg,
+      });
+      console.error('[whatsapp] Async WA trigger failed:', order.orderId, msg);
+    })
+    .finally(() => {
+      whatsappSendingIds.delete(order.orderId);
     });
 }
 
@@ -604,6 +710,7 @@ async function createApp() {
     const mutationApiConfigured = Boolean(process.env.QRIS_MUTATION_API_URL?.trim());
     const adminConfigured = Boolean(process.env.ADMIN_PASSCODE?.trim() || claimedAdminHash);
     const smtp = getSmtpStatus();
+    const wa = getWhatsAppStatus();
 
     res.json({
       ticketPrice: TICKET_PRICE,
@@ -619,6 +726,9 @@ async function createApp() {
       adminConfigured,
       emailConfigured: smtp.configured,
       smtpMaskedUser: smtp.maskedUser,
+      whatsappConfigured: wa.configured,
+      whatsappProvider: wa.provider,
+      whatsappMaskedHost: wa.maskedHost,
     });
   });
 
@@ -628,6 +738,7 @@ async function createApp() {
     const webhookConfigured = Boolean(process.env.PAYMENT_WEBHOOK_SECRET?.trim());
     const mutationApiConfigured = Boolean(process.env.QRIS_MUTATION_API_URL?.trim());
     const smtp = getSmtpStatus();
+    const wa = getWhatsAppStatus();
     res.json({
       merchantName: info.merchantName,
       merchantNmid: info.nmid,
@@ -641,7 +752,14 @@ async function createApp() {
         totalSent: totalEmailsDispatched,
         lastEvent: recentEmailEvents[0] || null,
       },
-      supportedGateways: ['DANA (MacroDroid / Tasker)', 'Moota', 'Midtrans', 'Xendit', 'Tripay'],
+      whatsappConfigured: wa.configured,
+      whatsappProvider: wa.provider,
+      whatsappMaskedHost: wa.maskedHost,
+      whatsappStats: {
+        totalSent: totalWhatsAppDispatched,
+        lastEvent: recentWhatsAppEvents[0] || null,
+      },
+      supportedGateways: ['DANA (Automate / MacroDroid / Tasker)', 'Moota', 'Midtrans', 'Xendit', 'Tripay'],
       webhookStats: {
         totalReceived: recentWebhookEvents.length,
         lastEvent: recentWebhookEvents[0] || null,
@@ -1352,6 +1470,225 @@ async function createApp() {
       error: result.errors[0],
     });
     res.status(result.ok ? 200 : 500).json({ ...result, toEmail, orderId: testOrder.orderId });
+  });
+
+  // Protected admin route: send or resend the 2 WhatsApp messages (Invoice PDF + QR E-Pass PNG) via self-hosted WAHA
+  app.post('/api/payments/send-whatsapp', requireAdminAuth, async (req, res) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const orderId = sanitizeText(req.body?.orderId, 40).toUpperCase();
+    const serverOrder = isValidOrderId(orderId) ? ordersById.get(orderId) : undefined;
+
+    let payload: EmailOrderPayload | null = null;
+    if (serverOrder) {
+      payload = toEmailOrderPayload(serverOrder);
+    } else if (req.body?.orderSnapshot && typeof req.body.orderSnapshot === 'object') {
+      const snap = req.body.orderSnapshot as Record<string, unknown>;
+      if (!isValidOrderId(orderId)) {
+        res.status(400).json({ error: 'Order ID tidak valid.' });
+        return;
+      }
+
+      const rawBuyerEmail = sanitizeText(snap.buyerEmail, 160).toLowerCase();
+      const buyerEmail = emailRegex.test(rawBuyerEmail) ? rawBuyerEmail : 'peserta@cinepreneur.local';
+      const rawParticipants = Array.isArray(snap.participants) ? snap.participants.slice(0, MAX_TICKETS) : [];
+      const participants: EmailParticipant[] = rawParticipants
+        .map((item, idx) => {
+          const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+          const pEmail = sanitizeText(rec.email, 160).toLowerCase();
+          return {
+            name: sanitizeText(rec.name, 120) || `Peserta ${idx + 1}`,
+            email: emailRegex.test(pEmail) ? pEmail : buyerEmail,
+            phone: sanitizeText(rec.phone, 40) || '',
+            institution: sanitizeText(rec.institution, 120) || '-',
+            ticket_code: sanitizeText(rec.ticket_code, 40).toUpperCase(),
+          };
+        })
+        .filter((p) => p.ticket_code.length > 0);
+
+      if (participants.length === 0) {
+        res.status(400).json({ error: 'Data peserta/kode tiket kosong untuk pengiriman WhatsApp.' });
+        return;
+      }
+
+      const info = parseQrisInfo(getStaticQrisPayload());
+      const unitPrice = Number.isFinite(Number(snap.unitPrice)) && Number(snap.unitPrice) > 0 ? Number(snap.unitPrice) : TICKET_PRICE;
+      const quantity = Math.min(Math.max(participants.length, 1), MAX_TICKETS);
+      const baseAmount =
+        Number.isFinite(Number(snap.baseAmount)) && Number(snap.baseAmount) > 0
+          ? Number(snap.baseAmount)
+          : unitPrice * quantity;
+      const uniqueCode = Number.isFinite(Number(snap.uniqueCode)) && Number(snap.uniqueCode) >= 0 ? Number(snap.uniqueCode) : 0;
+      const totalAmount =
+        Number.isFinite(Number(snap.totalAmount)) && Number(snap.totalAmount) > 0
+          ? Number(snap.totalAmount)
+          : baseAmount + uniqueCode;
+
+      payload = {
+        orderId,
+        buyerName: sanitizeText(snap.buyerName, 120) || participants[0].name,
+        buyerEmail,
+        quantity,
+        unitPrice,
+        baseAmount,
+        uniqueCode,
+        totalAmount,
+        paymentMethod: snap.paymentMethod === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'QRIS_DINAMIS',
+        merchantName: sanitizeText(snap.merchantName, 100) || info.merchantName,
+        merchantNmid: sanitizeText(snap.merchantNmid, 60) || info.nmid,
+        paidAt: typeof snap.paidAt === 'string' && snap.paidAt ? snap.paidAt : new Date().toISOString(),
+        paidSource: sanitizeText(snap.paidSource, 32) || 'ADMIN_MANUAL',
+        paymentRef: sanitizeText(snap.paymentRef, 64) || undefined,
+        participants,
+      };
+    }
+
+    if (!payload) {
+      res.status(400).json({ error: 'Order tidak ditemukan di memori server dan snapshot tidak disediakan.' });
+      return;
+    }
+
+    cacheInvoiceSnapshot(payload);
+    const result = await sendOrderConfirmationWhatsApp(payload, resolvePublicOrigin(req));
+    if (serverOrder) {
+      serverOrder.whatsappDispatchStatus = result.configured ? (result.ok ? 'SENT' : 'FAILED') : 'NOT_CONFIGURED';
+      serverOrder.whatsappSentAt = result.sentAt;
+      serverOrder.whatsappLastError = result.errors.length > 0 ? result.errors.join(' | ') : undefined;
+    }
+    if (result.configured) {
+      if (result.invoiceSent) totalWhatsAppDispatched += 1;
+      totalWhatsAppDispatched += result.epassSentCount;
+      recordWhatsAppEvent({
+        at: result.sentAt,
+        orderId: payload.orderId,
+        provider: result.provider,
+        ok: result.ok,
+        invoiceSent: result.invoiceSent,
+        epassSentCount: result.epassSentCount,
+        epassTotalCount: result.epassTotalCount,
+        error: result.errors[0],
+      });
+    }
+
+    if (!result.configured) {
+      res.status(400).json(result);
+      return;
+    }
+    res.json({ ...result, orderId: payload.orderId });
+  });
+
+  // Protected admin route: send a 2-message WA test (Invoice PDF link/file + QR E-Pass PNG link/file)
+  app.post('/api/payments/test-whatsapp', requireAdminAuth, async (req, res) => {
+    const toPhone = sanitizeText(req.body?.toPhone, 30);
+    if (!normalizeWhatsAppChatId(toPhone)) {
+      res.status(400).json({ error: 'Masukkan nomor WhatsApp tujuan yang valid (contoh: 081234567890).' });
+      return;
+    }
+
+    const wa = getWhatsAppStatus();
+    if (!wa.configured) {
+      res.status(400).json({
+        ok: false,
+        configured: false,
+        error: 'Isi FONNTE_TOKEN (gratis tanpa VPS) atau WHATSAPP_API_URL di Settings → Secrets.',
+      });
+      return;
+    }
+
+    const info = parseQrisInfo(getStaticQrisPayload());
+    const testOrder: EmailOrderPayload = {
+      orderId: 'ORD-2026-WATEST',
+      buyerName: 'Peserta Uji Coba WA',
+      buyerEmail: 'uji-wa@cinepreneur.local',
+      quantity: 1,
+      unitPrice: TICKET_PRICE,
+      baseAmount: TICKET_PRICE,
+      uniqueCode: 0,
+      totalAmount: TICKET_PRICE,
+      paymentMethod: 'QRIS_DINAMIS',
+      merchantName: info.merchantName,
+      merchantNmid: info.nmid,
+      paidAt: new Date().toISOString(),
+      paidSource: 'SANDBOX_TEST',
+      paymentRef: wa.provider === 'fonnte' ? 'TEST-FONNTE-FREE' : 'TEST-WAHA-SELFHOST',
+      participants: [
+        {
+          name: 'Peserta Uji Coba Cinepreneur',
+          email: 'uji-wa@cinepreneur.local',
+          phone: toPhone,
+          institution: 'Global Institute',
+          ticket_code: 'CNR-2026-WADMO',
+        },
+      ],
+    };
+
+    cacheInvoiceSnapshot(testOrder);
+    const result = await sendOrderConfirmationWhatsApp(testOrder, resolvePublicOrigin(req));
+    if (result.invoiceSent) totalWhatsAppDispatched += 1;
+    totalWhatsAppDispatched += result.epassSentCount;
+    recordWhatsAppEvent({
+      at: result.sentAt,
+      orderId: testOrder.orderId,
+      provider: result.provider,
+      ok: result.ok,
+      invoiceSent: result.invoiceSent,
+      epassSentCount: result.epassSentCount,
+      epassTotalCount: result.epassTotalCount,
+      error: result.errors[0],
+    });
+    res.status(result.ok ? 200 : 500).json({ ...result, toPhone, orderId: testOrder.orderId });
+  });
+
+  // HMAC-signed download route for PDF Invoice (used by Fonnte Free WhatsApp links)
+  app.get('/api/payments/invoice/:orderId', async (req, res) => {
+    const orderId = sanitizeText(req.params.orderId, 40).toUpperCase();
+    const token = sanitizeText(req.query.t, 64);
+    if (!isValidOrderId(orderId) || !verifyMediaToken('invoice', orderId, token)) {
+      res.status(403).send('Tautan invoice tidak valid atau tidak berizin.');
+      return;
+    }
+
+    const serverOrder = ordersById.get(orderId);
+    const payload = serverOrder ? toEmailOrderPayload(serverOrder) : invoiceSnapshotCache.get(orderId);
+    if (!payload) {
+      res.status(404).send('Invoice tidak ditemukan di memori server. Gunakan tombol Kirim WA di Admin untuk membuat ulang tautan.');
+      return;
+    }
+
+    try {
+      const pdfBuf = await generateInvoicePdfBuffer(payload);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="Invoice_Cinepreneur2026_${orderId}.pdf"`);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(pdfBuf);
+    } catch {
+      res.status(500).send('Gagal membuat file PDF invoice.');
+    }
+  });
+
+  // HMAC-signed download route for QR E-Pass PNG (stateless — works even after server restart)
+  app.get('/api/payments/epass/:ticketCode', async (req, res) => {
+    const ticketCode = sanitizeText(req.params.ticketCode, 40).toUpperCase();
+    const token = sanitizeText(req.query.t, 64);
+    if (!/^CNR-2026-[A-Z0-9]{4,10}$/.test(ticketCode) || !verifyMediaToken('epass', ticketCode, token)) {
+      res.status(403).send('Tautan QR E-Pass tidak valid atau tidak berizin.');
+      return;
+    }
+
+    try {
+      const pngBuf = await QRCode.toBuffer(ticketCode, {
+        type: 'png',
+        width: 520,
+        margin: 2,
+        errorCorrectionLevel: 'H',
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Disposition', `inline; filename="EPass_Cinepreneur2026_${ticketCode}.png"`);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(pngBuf);
+    } catch {
+      res.status(500).send('Gagal membuat gambar QR E-Pass.');
+    }
   });
 
   // Protected admin route: list server-side payment records

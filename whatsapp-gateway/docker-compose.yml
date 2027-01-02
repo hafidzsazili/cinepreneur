@@ -1,0 +1,19 @@
+services:
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: cinepreneur-waha
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      # Ganti dengan API key acak yang kuat (sama persis dengan Secret WHATSAPP_API_KEY di AI Studio)
+      WAHA_API_KEY: "${WAHA_API_KEY:?Set WAHA_API_KEY before running}"
+      # Dashboard WAHA untuk scan QR WhatsApp Web (opsional, lindungi password)
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: "admin"
+      WAHA_DASHBOARD_PASSWORD: "${WAHA_DASHBOARD_PASSWORD:-change-this-strong-password}"
+      # Engine ringan berbasis Node.js (tanpa Chromium berat)
+      WHATSAPP_DEFAULT_ENGINE: "NOWEB"
+      WAHA_PRINT_QR: "true"
+    volumes:
+      - ./waha-sessions:/app/.sessions

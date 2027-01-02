@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Copy, Check, Code2, ExternalLink, RefreshCw, ShieldCheck, Webhook, Mail, Send } from 'lucide-react';
+import { Copy, Check, Code2, ExternalLink, RefreshCw, ShieldCheck, Webhook, Mail, Send, MessageCircle } from 'lucide-react';
 
 interface ApiEndpointItem {
   method: string;
@@ -47,6 +47,10 @@ interface ApiInfoResponse {
   emailConfigured?: boolean;
   smtpMaskedUser?: string | null;
   emailStats?: EmailDiagnosticSummary;
+  whatsappConfigured?: boolean;
+  whatsappProvider?: 'waha' | 'fonnte' | 'none';
+  whatsappMaskedHost?: string | null;
+  whatsappStats?: EmailDiagnosticSummary;
   supportedGateways: string[];
   webhookStats?: WebhookDiagnosticSummary;
   endpoints: ApiEndpointItem[];
@@ -72,6 +76,12 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
   const [testEmailInput, setTestEmailInput] = useState(defaultTestEmail);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [testEmailFeedback, setTestEmailFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [testWaPhone, setTestWaPhone] = useState('');
+  const [sendingTestWa, setSendingTestWa] = useState(false);
+  const [testWaFeedback, setTestWaFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
@@ -104,6 +114,49 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     window.setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const handleTestWaSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = testWaPhone.trim();
+    if (!target || target.replace(/\D+/g, '').length < 8) {
+      setTestWaFeedback({ type: 'error', message: 'Masukkan nomor WhatsApp yang valid (contoh: 081234567890).' });
+      return;
+    }
+    if (!adminBearerToken) {
+      setTestWaFeedback({ type: 'error', message: 'Sesi admin berakhir. Silakan login ulang.' });
+      return;
+    }
+    setSendingTestWa(true);
+    setTestWaFeedback(null);
+    try {
+      const resp = await fetch('/api/payments/test-whatsapp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminBearerToken}`,
+        },
+        body: JSON.stringify({ toPhone: target }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        const msg =
+          (Array.isArray(data.errors) && data.errors[0]) ||
+          data.error ||
+          'Gagal mengirim pesan WA. Pastikan WAHA aktif & WHATSAPP_API_URL sudah diisi.';
+        setTestWaFeedback({ type: 'error', message: msg });
+      } else {
+        setTestWaFeedback({
+          type: 'success',
+          message: `2 pesan WA uji coba terkirim ke ${target} (Invoice PDF + QR E-Pass PNG).`,
+        });
+      }
+      loadApiInfo();
+    } catch {
+      setTestWaFeedback({ type: 'error', message: 'Gagal terhubung ke server gateway WhatsApp.' });
+    } finally {
+      setSendingTestWa(false);
+    }
   };
 
   const handleTestEmailSend = async (e: React.FormEvent) => {
@@ -256,6 +309,19 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
             }`}
           >
             Gmail SMTP: {apiInfo?.emailConfigured ? 'Terpasang' : 'Belum Diisi'}
+          </span>
+          <span
+            className={`px-3 py-1 rounded-2xl text-[11px] font-bold border ${
+              apiInfo?.whatsappConfigured
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-slate-100 text-slate-600 border-slate-200'
+            }`}
+          >
+            {apiInfo?.whatsappConfigured
+              ? apiInfo.whatsappProvider === 'fonnte'
+                ? 'WA Gratis: Fonnte Aktif'
+                : 'WA Self-Host: WAHA Aktif'
+              : 'WA Otomatis: Opsional'}
           </span>
         </div>
       </div>
@@ -417,6 +483,118 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
         )}
       </div>
 
+      {/* Live Self-Hosted WhatsApp (WAHA) Status & Test Control */}
+      <div className="p-4 rounded-2xl bg-[#e6eef8] shadow-[inset_3px_3px_6px_#c3d1e5,inset_-3px_-3px_6px_#ffffff] space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="space-y-1 min-w-0">
+            <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+              <span>
+                {apiInfo?.whatsappProvider === 'waha'
+                  ? 'WhatsApp Self-Host (WAHA — PDF Invoice + PNG QR)'
+                  : 'WhatsApp Gratis Otomatis (Fonnte Free / WAHA — Tanpa VPS)'}
+              </span>
+            </div>
+            {apiInfo?.whatsappStats?.lastEvent ? (
+              <div className="text-xs text-slate-700 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                      apiInfo.whatsappStats.lastEvent.ok
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {apiInfo.whatsappStats.lastEvent.ok ? 'TERKIRIM' : 'GAGAL'}
+                  </span>
+                  <span className="font-semibold text-slate-800">
+                    Invoice: {apiInfo.whatsappStats.lastEvent.invoiceSent ? 'OK' : 'Gagal'} • E-Pass:{' '}
+                    {apiInfo.whatsappStats.lastEvent.epassSentCount}/{apiInfo.whatsappStats.lastEvent.epassTotalCount}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 font-mono">
+                  {new Date(apiInfo.whatsappStats.lastEvent.at).toLocaleTimeString('id-ID', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}{' '}
+                  WIB • Order: {apiInfo.whatsappStats.lastEvent.orderId}
+                  {apiInfo.whatsappMaskedHost ? ` • Gateway: ${apiInfo.whatsappMaskedHost}` : ''}
+                </div>
+                {apiInfo.whatsappStats.lastEvent.error && (
+                  <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1 mt-1">
+                    {apiInfo.whatsappStats.lastEvent.error}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-600">
+                {apiInfo?.whatsappConfigured ? (
+                  <>
+                    WhatsApp otomatis aktif (
+                    <span className="font-mono text-emerald-700">{apiInfo.whatsappMaskedHost}</span>).{' '}
+                    {apiInfo.whatsappProvider === 'fonnte' ? (
+                      <>
+                        Otomatis mengirim <strong>2 pesan WA gratis</strong> berisi{' '}
+                        <strong>link aman unduh PDF Invoice</strong> &amp; <strong>gambar PNG QR E-Pass</strong> saat
+                        order LUNAS.
+                      </>
+                    ) : (
+                      <>
+                        Otomatis mengirim lampiran <strong>PDF Invoice</strong> &amp; <strong>PNG QR E-Pass</strong>{' '}
+                        asli saat order LUNAS.
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    Paling praktis <strong>100% gratis tanpa VPS</strong>: daftar akun gratis{' '}
+                    <strong>fonnte.com</strong> (kuota 1.000 pesan/bulan), scan QR WA khusus panitia, lalu isi{' '}
+                    <code className="font-mono font-bold">FONNTE_TOKEN</code> di <strong>Settings → Secrets</strong>.
+                    (Atau pakai WAHA self-host lewat <code className="font-mono font-bold">WHATSAPP_API_URL</code>.)
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+          <span className="text-[11px] font-mono font-bold text-slate-600 shrink-0">
+            Total terkirim: {apiInfo?.whatsappStats?.totalSent ?? 0}
+          </span>
+        </div>
+
+        {isAdminLoggedIn && adminBearerToken && (
+          <form onSubmit={handleTestWaSend} className="flex flex-col sm:flex-row gap-2 pt-1">
+            <input
+              type="tel"
+              value={testWaPhone}
+              onChange={(e) => setTestWaPhone(e.target.value)}
+              placeholder="Nomor WA tujuan uji coba (contoh: 081234567890)"
+              className="flex-1 px-3 py-2 rounded-xl bg-white/80 border border-emerald-100 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-emerald-400"
+            />
+            <button
+              type="submit"
+              disabled={sendingTestWa}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-[11px] font-bold shadow-sm inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{sendingTestWa ? 'Mengirim...' : 'Tes Kirim 2 WA'}</span>
+            </button>
+          </form>
+        )}
+
+        {testWaFeedback && (
+          <div
+            className={`text-[11px] px-3 py-2 rounded-xl border ${
+              testWaFeedback.type === 'success'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border-rose-200'
+            }`}
+          >
+            {testWaFeedback.message}
+          </div>
+        )}
+      </div>
+
       {/* Live Endpoint Catalog */}
       <div className="space-y-2">
         <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
@@ -542,15 +720,15 @@ export const PaymentApiPanel: React.FC<PaymentApiPanelProps> = ({
       <div className="p-3.5 rounded-2xl bg-sky-50/90 border border-sky-200 text-sky-900 flex items-start gap-2.5 text-[11px] leading-relaxed">
         <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
         <div>
-          <strong>Keamanan API Key &amp; Gmail SMTP:</strong> Demi keamanan, kunci rahasia tidak pernah diminta di browser. Simpan{' '}
+          <strong>Keamanan API Key, Gmail SMTP &amp; WhatsApp:</strong> Demi keamanan, kunci rahasia tidak pernah diminta di browser. Simpan{' '}
           <code className="font-mono font-bold">PAYMENT_WEBHOOK_SECRET</code>,{' '}
           <code className="font-mono font-bold">SMTP_USER</code>,{' '}
           <code className="font-mono font-bold">SMTP_PASS</code>,{' '}
-          <code className="font-mono font-bold">QRIS_MUTATION_API_URL</code>,{' '}
-          <code className="font-mono font-bold">QRIS_MUTATION_API_KEY</code>, dan{' '}
+          <code className="font-mono font-bold">FONNTE_TOKEN</code> (gratis tanpa VPS),{' '}
+          <code className="font-mono font-bold">WHATSAPP_API_URL</code> /{' '}
+          <code className="font-mono font-bold">WHATSAPP_API_KEY</code> (opsional WAHA), dan{' '}
           <code className="font-mono font-bold">ADMIN_PASSCODE</code> di menu{' '}
-          <strong>Settings → Secrets</strong> (environment server). Untuk menguji alur otomatis sekarang, gunakan tombol{' '}
-          <strong>Uji Webhook API</strong> pada baris order berstatus PENDING atau <strong>Tes Kirim 2 Email</strong> di atas.
+          <strong>Settings → Secrets</strong> (environment server).
         </div>
       </div>
     </div>

@@ -37,7 +37,8 @@ import {
   Landmark,
   UserPlus,
   Wallet,
-  Mail
+  Mail,
+  MessageCircle
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { 
@@ -119,6 +120,7 @@ export default function App() {
   const [adminSearch, setAdminSearch] = useState('');
   const [selectedProof, setSelectedProof] = useState<Participant | null>(null);
   const [resendingOrderId, setResendingOrderId] = useState<string | null>(null);
+  const [resendingWaOrderId, setResendingWaOrderId] = useState<string | null>(null);
 
   // Scanner state
   const [scannerMode, setScannerMode] = useState<'ENTRY' | 'FOOD'>('ENTRY');
@@ -641,6 +643,74 @@ export default function App() {
       showNotice('error', 'Tidak dapat terhubung ke server pengiriman email.');
     } finally {
       setResendingOrderId(null);
+    }
+  };
+
+  const handleResendOrderWhatsApp = async (order: OrderDoc) => {
+    if (!adminBearerToken) {
+      showNotice('error', 'Silakan login ulang sebagai Admin untuk mengirim WhatsApp.');
+      return;
+    }
+    setResendingWaOrderId(order.order_id);
+    try {
+      const orderParticipants = participants
+        .filter((p) => p.order_id === order.order_id || order.ticket_codes.includes(p.ticket_code))
+        .map((p) => ({
+          name: p.name,
+          email: p.email,
+          phone: p.phone,
+          institution: p.institution,
+          ticket_code: p.ticket_code,
+        }));
+
+      if (orderParticipants.length === 0) {
+        showNotice('error', `Data nomor WhatsApp peserta untuk ${order.order_id} belum ditemukan.`);
+        return;
+      }
+
+      const resp = await fetch('/api/payments/send-whatsapp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminBearerToken}`,
+        },
+        body: JSON.stringify({
+          orderId: order.order_id,
+          orderSnapshot: {
+            buyerName: order.buyer_name,
+            buyerEmail: order.buyer_email,
+            quantity: order.quantity,
+            unitPrice: order.unit_price,
+            baseAmount: order.base_amount,
+            uniqueCode: order.unique_code,
+            totalAmount: order.total_amount,
+            paymentMethod: order.payment_method,
+            merchantName: order.merchant_name,
+            merchantNmid: order.merchant_nmid,
+            paidAt: order.paid_at,
+            paidSource: order.paid_source,
+            paymentRef: order.payment_ref,
+            participants: orderParticipants,
+          },
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        const msg =
+          (Array.isArray(data.errors) && data.errors[0]) ||
+          data.error ||
+          'Gagal mengirim WhatsApp. Pastikan WAHA aktif & WHATSAPP_API_URL sudah diisi di Settings → Secrets.';
+        showNotice('error', msg);
+        return;
+      }
+      showNotice(
+        'success',
+        `2 pesan WA untuk ${order.order_id} terkirim! Invoice PDF: OK, E-Pass PNG: ${data.epassSentCount}/${data.epassTotalCount}.`
+      );
+    } catch {
+      showNotice('error', 'Tidak dapat terhubung ke gateway WhatsApp server.');
+    } finally {
+      setResendingWaOrderId(null);
     }
   };
 
@@ -1808,7 +1878,7 @@ export default function App() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <div className="inline-flex items-center justify-end gap-2">
+                                    <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
                                       <span className="text-[10px] text-emerald-700 font-semibold font-mono">
                                         {ord.paid_source || 'PAID'}
                                       </span>
@@ -1821,6 +1891,17 @@ export default function App() {
                                         <Mail className="w-3 h-3" />
                                         <span>
                                           {resendingOrderId === ord.order_id ? 'Mengirim...' : 'Kirim Ulang Email'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResendOrderWhatsApp(ord)}
+                                        disabled={resendingWaOrderId === ord.order_id}
+                                        className="px-2.5 py-1.5 rounded-xl bg-[#e6eef8] text-emerald-700 border border-emerald-200 text-[11px] font-bold shadow-[2px_2px_4px_#c3d1e5,-2px_-2px_4px_#ffffff] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                      >
+                                        <MessageCircle className="w-3 h-3" />
+                                        <span>
+                                          {resendingWaOrderId === ord.order_id ? 'Mengirim...' : 'Kirim WA'}
                                         </span>
                                       </button>
                                     </div>
